@@ -1,0 +1,27 @@
+name: CI
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  segredos:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+  testes:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build da imagem
+        run: docker build -t promo-monitor:ci .
+      - name: Testes
+        run: >
+          docker run --rm --entrypoint python
+          -v "$PWD/tests:/app/tests:ro"
+          -v "$PWD/config.example.yaml:/app/config.example.yaml:ro"
+          -w /app promo-monitor:ci -m unittest discover -s tests -t . -v

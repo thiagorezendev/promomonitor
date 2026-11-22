@@ -1,0 +1,22 @@
+# --- Segredos: NUNCA commitar ---
+.env
+.env.*
+!.env.example
+*.session
+*.session-journal
+config.yaml
+data/
+
+# --- Python ---
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+.pytest_cache/
+
+# --- Editor/SO ---
+.idea/
+.vscode/
+*.swp
+.DS_Store

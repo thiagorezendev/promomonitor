@@ -1,0 +1,14 @@
+# Nada de segredos ou dados dentro da imagem
+.env
+.env.*
+*.session
+*.session-journal
+config.yaml
+data/
+.git/
+.github/
+__pycache__/
+*.pyc
+.venv/
+venv/
+tests/

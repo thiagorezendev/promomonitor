@@ -1,0 +1,33 @@
+# Copie para config.yaml e edite. O config.yaml real NÃO vai para o git.
+# Para descobrir os IDs dos seus grupos:  docker compose run --rm app grupos
+
+grupos:                      # @username, link t.me ou ID numérico
+  - "@grupo_promocoes_1"
+  - -1001234567890
+  - grupo: -1009876543210    # supergrupo com tópicos (fórum): só os tópicos listados
+    topicos: [1, 245]        # 1 = "Geral"; IDs aparecem no comando 'grupos'
+
+notificacao:
+  destino: "bot"             # bot próprio criado no @BotFather (token no .env)
+  chat_id: 123456789         # seu ID de usuário; o bot só fala com ele
+
+ia:
+  habilitada: false
+  modelos: []                # IDs ":free" do OpenRouter; 1º = preferido
+  mensagens_por_lote: 20
+  limite_diario: 50
+  reserva_tempo_real: 20     # das requisições diárias, quantas ficam para o tempo real
+
+produtos:
+  - nome: "Galaxy S25 (base)"
+    incluir: ["s25"]
+    excluir: ["plus", "s25+", "ultra", "s25u", "edge", "fe"]
+    preco_max: 3500
+    preco_max_parcelado: 3900  # opcional: total parcelado sem juros
+    preco_min: 1500            # abaixo disso é acessório/erro
+  - nome: "Galaxy S25 Ultra"
+    incluir: ["s25 ultra", "s25u"]
+    preco_max: 5500
+    preco_min: 3000
+
+exclusoes_globais: ["capa", "capinha", "pelicula", "película", "case", "carregador", "suporte", "cabo"]

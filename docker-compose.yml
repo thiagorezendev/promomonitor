@@ -1,0 +1,27 @@
+services:
+  app:
+    build: .
+    image: promo-monitor:local
+    env_file: .env
+    # Dono da pasta data/ no host (veja .env.example).
+    user: "${APP_UID:-1000}:${APP_GID:-1000}"
+    command: ["monitor"]
+    restart: unless-stopped
+    volumes:
+      - ./data:/app/data
+      - ./config.yaml:/app/config.yaml:ro
+    # Nenhuma porta publicada. Endurecimento do container:
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 384m
+    environment:
+      HOME: /tmp
+    logging:
+      driver: json-file
+      options:
+        max-size: "5m"
+        max-file: "3"

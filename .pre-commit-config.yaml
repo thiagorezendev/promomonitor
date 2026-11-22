@@ -1,0 +1,14 @@
+# pip install pre-commit && pre-commit install
+repos:
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: v8.30.1
+    hooks:
+      - id: gitleaks
+  - repo: local
+    hooks:
+      - id: bloquear-segredos
+        name: bloquear .env, sessões e config real
+        entry: "Arquivo sensível não pode ser commitado (.env, *.session, config.yaml, data/)."
+        language: fail
+        files: '(^|/)(\.env(\..+)?|config\.yaml|.*\.session(-journal)?)$|^data/'
+        exclude: '^\.env\.example$'
