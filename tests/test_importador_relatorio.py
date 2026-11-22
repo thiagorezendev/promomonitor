@@ -11,7 +11,10 @@ from telethon.tl.types import MessageEntityStrike, MessageReplyHeader
 from promo_monitor.config import GrupoConfig, parse_config
 from promo_monitor.db import conectar
 from promo_monitor.grupos import Dialogo
+from promo_monitor import importador
 from promo_monitor.importador import importar_chat, trechos_riscados
+
+importador.PAUSA = 0
 from promo_monitor.relatorio import gerar
 
 AGORA = datetime.now(timezone.utc)
@@ -31,20 +34,40 @@ class FakeClient:
     def __init__(self, msgs, falhar_apos=None):
         self.msgs = sorted(msgs, key=lambda m: -m.id)
         self.falhar_apos = falhar_apos
+        self.lidas = 0  # quantas mensagens o "Telegram" entregou
 
     async def get_input_entity(self, peer):
         return peer
 
-    async def iter_messages(self, entity, min_id=0, offset_id=0, wait_time=None):
+    def _no_topico(self, m, topico):
+        r = m.reply_to
+        return bool(r and r.forum_topic and topico in (r.reply_to_top_id, r.reply_to_msg_id))
+
+    async def __call__(self, req):
+        """GetReplies, imitando o Telegram: além das 100 pedidas, a página às vezes
+        traz mensagens MAIS NOVAS que o offset_id (o que fazia o Telethon parar)."""
+        assert type(req).__name__ == "GetRepliesRequest", req
+        do_topico = [m for m in self.msgs if self._no_topico(m, req.msg_id) and m.id > req.min_id]
+        abaixo = [m for m in do_topico if not req.offset_id or m.id < req.offset_id][: req.limit]
+        acima = [m for m in do_topico if req.offset_id and m.id >= req.offset_id][-3:]
+        self.lidas += len(abaixo)
+        return SimpleNamespace(messages=acima + abaixo)
+
+    async def iter_messages(self, entity, min_id=0, offset_id=0, wait_time=None, reply_to=None):
         n = 0
         for m in self.msgs:
             if min_id and m.id <= min_id:
                 break
             if offset_id and m.id >= offset_id:
                 continue
+            if reply_to is not None:  # GetReplies: só as mensagens do tópico
+                r = m.reply_to
+                if not (r and r.forum_topic and reply_to in (r.reply_to_top_id, r.reply_to_msg_id)):
+                    continue
             if self.falhar_apos is not None and n >= self.falhar_apos:
                 raise ConnectionError("queda simulada")
             n += 1
+            self.lidas += 1
             yield m
 
 
@@ -74,7 +97,7 @@ class TestImportador(unittest.TestCase):
         # retoma e termina: só dentro de 90 dias (ids 11..100)
         asyncio.run(importar_chat(FakeClient(msgs), self.conn, g, CANAL, 90))
         self.assertEqual(self.ids(CANAL.peer_id), list(range(11, 101)))
-        st = self.conn.execute("SELECT * FROM importacao").fetchone()
+        st = self.conn.execute("SELECT * FROM importacao WHERE topico = 0").fetchone()
         self.assertEqual((st["completo"], st["max_id"], st["min_id"]), (1, 100, 11))
         # chegam mensagens novas
         msgs += [msg(101, 0, "nova"), msg(102, 0, "")]  # sem texto não é salva
@@ -89,6 +112,56 @@ class TestImportador(unittest.TestCase):
         # mudou o filtro → reimporta
         asyncio.run(importar_chat(FakeClient(msgs), self.conn, GrupoConfig(FORUM.peer_id, (300,)), FORUM, 90))
         self.assertEqual(self.ids(FORUM.peer_id), [1, 2, 3])
+
+    def test_topico_grande_pagina_ate_o_corte(self):
+        # 350 mensagens no tópico (4 páginas), as 50 mais antigas fora dos 90 dias
+        msgs = [msg(i, 120.1 - i * 0.3, f"cel {i}", topico=245) for i in range(1, 351)]
+        msgs += [msg(i, 1, "geral") for i in range(1000, 1100)]
+        fake = FakeClient(msgs)
+        asyncio.run(importar_chat(fake, self.conn, GrupoConfig(FORUM.peer_id, (245,)), FORUM, 90))
+        ids = self.ids(FORUM.peer_id)
+        self.assertEqual(ids[-1], 350)
+        self.assertEqual(len(ids), len([m for m in msgs if m.id < 1000 and m.date >= AGORA - timedelta(days=90)]))
+        st = self.conn.execute("SELECT completo FROM importacao WHERE topico = 245").fetchone()
+        self.assertEqual(st["completo"], 1)
+
+    def test_topicos_lidos_sem_varrer_o_grupo(self):
+        msgs = [msg(i, 5, f"geral {i}") for i in range(1, 501)]
+        msgs += [msg(1000, 4, "cel", topico=245), msg(1001, 3, "info", topico=300)]
+        fake = FakeClient(msgs)
+        n = asyncio.run(importar_chat(fake, self.conn, GrupoConfig(FORUM.peer_id, (245,)), FORUM, 90))
+        self.assertEqual((n, self.ids(FORUM.peer_id)), (1, [1000]))
+        self.assertEqual(fake.lidas, 1)  # não leu as 500 do Geral
+        # novas mensagens no tópico: leitura incremental só do tópico
+        msgs.append(msg(1002, 0, "cel nova", topico=245))
+        fake = FakeClient(msgs)
+        asyncio.run(importar_chat(fake, self.conn, GrupoConfig(FORUM.peer_id, (245,)), FORUM, 90))
+        self.assertEqual(self.ids(FORUM.peer_id), [1000, 1002])
+        self.assertEqual(fake.lidas, 1)
+
+    def test_migracao_do_progresso_antigo(self):
+        tmp = tempfile.TemporaryDirectory()
+        velho = sqlite3.connect(Path(tmp.name) / "promo.db")
+        velho.executescript("""
+            CREATE TABLE importacao (chat_id INTEGER PRIMARY KEY, filtro TEXT NOT NULL,
+                dias INTEGER NOT NULL, max_id INTEGER NOT NULL DEFAULT 0,
+                min_id INTEGER NOT NULL DEFAULT 0, completo INTEGER NOT NULL DEFAULT 0,
+                atualizado_em INTEGER NOT NULL);
+            INSERT INTO importacao VALUES (-1001, 'null', 90, 500, 10, 1, 1);
+            INSERT INTO importacao VALUES (-1002, '[149, 194132]', 90, 900, 20, 1, 1);
+        """)
+        velho.commit()
+        velho.close()
+        conn = conectar(Path(tmp.name))
+        linhas = sorted(tuple(r)[:7] for r in conn.execute("SELECT * FROM importacao"))
+        conn.close()
+        tmp.cleanup()
+        self.assertEqual(linhas, [
+            (-1002, 0, "[149, 194132]", 90, 900, 20, 1),
+            (-1002, 149, "", 90, 900, 20, 1),
+            (-1002, 194132, "", 90, 900, 20, 1),
+            (-1001, 0, "", 90, 500, 10, 1),
+        ])
 
     def test_riscados_utf16(self):
         texto = "🔥 Galaxy S25\nR$ 4.999\nR$ 3.299"

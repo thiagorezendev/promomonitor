@@ -11,6 +11,7 @@ from zoneinfo import ZoneInfo
 
 from .config import AppConfig, Produto
 from .grupos import Dialogo
+from .importador import progresso_esperado
 from .regras import Ocorrencia, analisar, normalizar, termo_regex
 
 TZ = ZoneInfo("America/Sao_Paulo")
@@ -118,12 +119,18 @@ def gerar(
                 Achado(row["data"], d, row["msg_id"], oc, _trecho(row["texto"], produtos[oc.produto]))
             )
 
-    pend = conn.execute(
-        f"SELECT COUNT(*) FROM importacao WHERE completo = 0 AND chat_id IN ({marcadores})", ids
-    ).fetchone()[0]
-    sem_import = len(ids) - conn.execute(
-        f"SELECT COUNT(*) FROM importacao WHERE chat_id IN ({marcadores})", ids
-    ).fetchone()[0]
+    pend = sem_import = 0
+    for g, d in grupos:
+        estados = [
+            conn.execute(
+                "SELECT completo FROM importacao WHERE chat_id = ? AND topico = ? AND filtro = ?", chave
+            ).fetchone()
+            for chave in progresso_esperado(g, d)
+        ]
+        if all(e is None for e in estados):
+            sem_import += 1
+        elif not all(e is not None and e["completo"] for e in estados):
+            pend += 1
 
     inicio = datetime.fromtimestamp(corte, TZ).strftime("%d/%m/%Y")
     fim = datetime.fromtimestamp(agora, TZ).strftime("%d/%m/%Y %H:%M")
