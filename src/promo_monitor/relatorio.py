@@ -11,6 +11,7 @@ from zoneinfo import ZoneInfo
 
 from .config import AppConfig, Produto
 from .grupos import Dialogo
+from .ia import Classificacao, hash_texto, ler_cache
 from .importador import progresso_esperado
 from .regras import Ocorrencia, analisar, normalizar, termo_regex
 
@@ -35,11 +36,20 @@ class Achado:
     msg_id: int
     oc: Ocorrencia
     trecho: str
+    texto_hash: str = ""
+    regras: Ocorrencia | None = None  # o que as regras acharam, quando a IA mudou algo
+    ia: Classificacao | None = None
     outros_grupos: list[str] = field(default_factory=list)
 
-    @property
-    def chave(self):
-        return (self.oc.preco_avista, self.oc.preco_parcelado_total)
+    def mesma_oferta(self, b: "Achado") -> bool:
+        """Mesmo preço à vista; sem à vista, mesmo total parcelado.
+
+        (Uma repostagem às vezes traz o parcelamento e a outra não: continua a mesma oferta.)
+        """
+        x, y = self.oc, b.oc
+        if x.preco_avista is not None or y.preco_avista is not None:
+            return x.preco_avista == y.preco_avista
+        return x.preco_parcelado_total == y.preco_parcelado_total
 
 
 def _trecho(texto: str, produto: Produto) -> str:
@@ -67,7 +77,7 @@ def _dedup(achados: list[Achado]) -> list[Achado]:
         for b in reversed(out):
             if a.ts - b.ts > JANELA_DEDUP:
                 break  # nada mais antigo pode ser repostagem
-            if b.chave == a.chave:
+            if b.mesma_oferta(a):
                 igual = b
                 break
         if igual is None:
@@ -77,14 +87,85 @@ def _dedup(achados: list[Achado]) -> list[Achado]:
     return out
 
 
-def _linha_achado(a: Achado) -> list[str]:
-    grupos = a.dialogo.titulo + (f" (+{len(a.outros_grupos)} grupos)" if a.outros_grupos else "")
+def _grupos_txt(a: Achado) -> str:
+    if not a.outros_grupos:
+        return a.dialogo.titulo
+    extra = ", ".join(a.outros_grupos[:6]) + (f" e mais {len(a.outros_grupos) - 6}" if len(a.outros_grupos) > 6 else "")
+    return f"{a.dialogo.titulo} (também em: {extra})"
+
+
+def _linha_achado(a: Achado, com_ia: bool = False) -> list[str]:
     duv = f"  ⚠ {', '.join(a.oc.duvidas)}" if a.oc.duvidas else ""
-    return [
-        f"  {_data(a.ts)}  à vista {brl(a.oc.preco_avista):>12}  |  parcelado {_parcelado(a.oc)}{duv}",
+    marca = ""
+    if com_ia:
+        marca = "[IA ✓] " if a.ia and a.ia.e_o_produto else "[IA ✗] " if a.ia else "[regras] "
+    out = [
+        f"  {_data(a.ts)}  {marca}à vista {brl(a.oc.preco_avista):>12}  |  parcelado {_parcelado(a.oc)}{duv}",
         f"      {a.trecho}",
-        f"      {grupos} · {a.dialogo.link_mensagem(a.msg_id)}",
     ]
+    if a.regras is not None:
+        out.append(f"      regras diziam: à vista {brl(a.regras.preco_avista)} | parcelado {_parcelado(a.regras)}")
+    if a.ia is not None and a.ia.motivo:
+        out.append(f"      IA: {a.ia.motivo}")
+    out.append(f"      {_grupos_txt(a)} · {a.dialogo.link_mensagem(a.msg_id)}")
+    return out
+
+
+def candidatos(conn: sqlite3.Connection, cfg: AppConfig, grupos: list, dias: int):
+    """Mensagens do período em que as regras acharam algum produto.
+
+    Retorna (mensagens analisadas, [(row, Ocorrencia)]); row tem chat_id, msg_id, data, texto.
+    """
+    corte = int(time.time()) - dias * 86400
+    por_chat = {d.peer_id: g for g, d in grupos}
+    ids = list(por_chat)
+    marcadores = ",".join("?" * len(ids)) or "NULL"
+    cur = conn.execute(
+        f"SELECT chat_id, msg_id, data, topico, texto, riscados FROM mensagens "
+        f"WHERE data >= ? AND chat_id IN ({marcadores})",
+        (corte, *ids),
+    )
+    analisadas = 0
+    out = []
+    for row in cur:
+        g = por_chat[row["chat_id"]]
+        if g.topicos and row["topico"] not in g.topicos:
+            continue
+        analisadas += 1
+        riscados = json.loads(row["riscados"]) if row["riscados"] else None
+        for oc in analisar(row["texto"], cfg.produtos, cfg.exclusoes_globais, riscados):
+            out.append((row, oc))
+    return analisadas, out
+
+
+def com_ia(produto: Produto, regras: Ocorrencia, c: Classificacao) -> Ocorrencia:
+    """Ocorrência com os preços da IA (quando ela confirma o produto)."""
+    oc = Ocorrencia(
+        produto.nome,
+        preco_avista=c.preco_avista if c.preco_avista and c.preco_avista >= produto.preco_min else None,
+        parcelas=c.parcelas,
+        valor_parcela=c.valor_parcela,
+        preco_parcelado_total=c.preco_parcelado_total,
+        sem_juros=c.sem_juros,
+    )
+    if oc.preco_parcelado_total is not None and oc.preco_parcelado_total < produto.preco_min:
+        oc.parcelas = oc.valor_parcela = oc.preco_parcelado_total = oc.sem_juros = None
+    if oc.preco_avista is None and oc.preco_parcelado_total is None:
+        # IA confirmou o produto mas não achou preço: vale o preço das regras
+        return regras
+    oc.dentro_do_limite = bool(
+        (oc.preco_avista is not None and produto.preco_max is not None and oc.preco_avista <= produto.preco_max)
+        or (
+            oc.preco_parcelado_total is not None
+            and produto.preco_max_parcelado is not None
+            and oc.preco_parcelado_total <= produto.preco_max_parcelado
+        )
+    )
+    return oc
+
+
+def _mesmos_precos(a: Ocorrencia, b: Ocorrencia) -> bool:
+    return (a.preco_avista, a.preco_parcelado_total) == (b.preco_avista, b.preco_parcelado_total)
 
 
 def gerar(
@@ -96,28 +177,32 @@ def gerar(
 ) -> str:
     agora = int(time.time())
     corte = agora - dias * 86400
-    por_chat = {d.peer_id: (g, d) for g, d in grupos}
-    achados: dict[str, list[Achado]] = {p.nome: [] for p in cfg.produtos}
     produtos = {p.nome: p for p in cfg.produtos}
-    analisadas = 0
+    achados: dict[str, list[Achado]] = {p.nome: [] for p in cfg.produtos}
+    descartados: dict[str, list[Achado]] = {p.nome: [] for p in cfg.produtos}
+    caches = {p.nome: ler_cache(conn, p) for p in cfg.produtos}
+    dialogos = {d.peer_id: d for _g, d in grupos}
+    modelos_usados: set[str] = set()
+    n_ia = 0
 
-    ids = list(por_chat)
-    marcadores = ",".join("?" * len(ids)) or "NULL"
-    cur = conn.execute(
-        f"SELECT chat_id, msg_id, data, topico, texto, riscados FROM mensagens "
-        f"WHERE data >= ? AND chat_id IN ({marcadores})",
-        (corte, *ids),
-    )
-    for row in cur:
-        g, d = por_chat[row["chat_id"]]
-        if g.topicos and row["topico"] not in g.topicos:
-            continue
-        analisadas += 1
-        riscados = json.loads(row["riscados"]) if row["riscados"] else None
-        for oc in analisar(row["texto"], cfg.produtos, cfg.exclusoes_globais, riscados):
-            achados[oc.produto].append(
-                Achado(row["data"], d, row["msg_id"], oc, _trecho(row["texto"], produtos[oc.produto]))
-            )
+    analisadas, cands = candidatos(conn, cfg, grupos, dias)
+    for row, oc in cands:
+        p = produtos[oc.produto]
+        h = hash_texto(row["texto"])
+        a = Achado(row["data"], dialogos[row["chat_id"]], row["msg_id"], oc, _trecho(row["texto"], p), h)
+        cache = caches[p.nome].get(h)
+        if cache:
+            n_ia += 1
+            modelos_usados.add(cache[0])
+            a.ia = cache[1]
+            if not a.ia.e_o_produto:
+                descartados[p.nome].append(a)
+                continue
+            novo = com_ia(p, oc, a.ia)
+            if not _mesmos_precos(novo, oc):
+                a.regras, a.oc = oc, novo
+        achados[p.nome].append(a)
+    usa_ia = n_ia > 0
 
     pend = sem_import = 0
     for g, d in grupos:
@@ -142,6 +227,12 @@ def gerar(
     if pend or sem_import:
         L.append(f"⚠ Importação incompleta: {pend} grupo(s) pela metade, {sem_import} não importado(s). "
                  "Rode 'importar' de novo.")
+    if usa_ia:
+        L[0] = "RELATÓRIO DE VALIDAÇÃO — regras + IA"
+        L.append(
+            f"IA: {n_ia} de {len(cands)} menções classificadas ({', '.join(sorted(modelos_usados))}). "
+            "[IA ✓] confirmado · [IA ✗] descartado · [regras] ainda sem IA (vale a regra)."
+        )
     L.append("Repostagens da mesma oferta (mesmo preço, 24h) aparecem uma vez só.")
 
     for p in cfg.produtos:
@@ -167,14 +258,16 @@ def gerar(
             sj = [a for a in com_parc if a.oc.sem_juros is not False] or com_parc
             m = min(sj, key=lambda a: (a.oc.preco_parcelado_total, a.ts))
             L.append(f"Menor parcelado no período: {_parcelado(m.oc)} em {_data(m.ts)} — {m.dialogo.titulo}")
+        desc = _dedup(descartados[p.nome])
         L.append(
-            f"Mensagens que citam o produto: {len(lista)} → ofertas distintas: dentro do limite "
-            f"{len(dentro)} · acima {len(acima_d)} · sem preço {len(sem_preco)}"
+            f"Mensagens que citam o produto: {len(lista) + len(descartados[p.nome])} → ofertas distintas: "
+            f"dentro do limite {len(dentro)} · acima {len(acima_d)} · sem preço {len(sem_preco)}"
+            + (f" · descartadas pela IA {len(desc)}" if usa_ia else "")
         )
 
         L += ["", f"--- DENTRO DO LIMITE (teriam gerado alerta): {len(dentro)} ---"]
         for a in dentro:
-            L += _linha_achado(a)
+            L += _linha_achado(a, usa_ia)
 
         L += ["", f"--- ACIMA DO LIMITE: {len(acima_d)} ofertas ---"]
         mostrar = acima_d if todos else sorted(acima_d, key=lambda a: min(
@@ -182,12 +275,17 @@ def gerar(
         if not todos and len(acima_d) > 10:
             L.append("  (as 10 mais baratas; use --todos para ver todas)")
         for a in mostrar:
-            L += _linha_achado(a)
+            L += _linha_achado(a, usa_ia)
 
         L += ["", f"--- MENCIONAM O PRODUTO MAS SEM PREÇO IDENTIFICADO: {len(sem_preco)} ---"]
         for a in (sem_preco if todos else sem_preco[-15:]):
-            L += _linha_achado(a)
+            L += _linha_achado(a, usa_ia)
         if not todos and len(sem_preco) > 15:
             L.append("  (as 15 mais recentes; use --todos para ver todas)")
+
+        if usa_ia:
+            L += ["", f"--- DESCARTADAS PELA IA (as regras tinham achado): {len(desc)} ---"]
+            for a in desc:
+                L += _linha_achado(a, usa_ia)
 
     return "\n".join(L) + "\n"

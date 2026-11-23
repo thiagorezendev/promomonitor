@@ -12,8 +12,10 @@ notificacao:
   chat_id: 123456789         # seu ID de usuário; o bot só fala com ele
 
 ia:
-  habilitada: false
-  modelos: []                # IDs ":free" do OpenRouter; 1º = preferido
+  habilitada: false          # true + OPENROUTER_API_KEY no .env
+  modelos:                   # IDs ":free" do OpenRouter (mudam com frequência); 1º = preferido
+    - baidu/ernie-5.5-flash-preview:free
+    - nvidia/nemotron-3-ultra-550b-a55b:free
   mensagens_por_lote: 20
   limite_diario: 50
   reserva_tempo_real: 20     # das requisições diárias, quantas ficam para o tempo real

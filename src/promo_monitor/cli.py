@@ -9,6 +9,7 @@ import getpass
 import logging
 import os
 import sys
+import time
 from datetime import datetime
 
 from telethon import functions
@@ -241,6 +242,112 @@ async def cmd_relatorio(settings: Settings, args) -> int:
     return 0
 
 
+# ----------------------------------------------------------------------- IA
+def _checar_ia(settings: Settings, cfg, modelos=None) -> None:
+    if not settings.openrouter_api_key:
+        raise ConfigError("OPENROUTER_API_KEY vazio no .env.")
+    if not (modelos or cfg.ia.modelos):
+        raise ConfigError("ia.modelos vazio no config.yaml (IDs ':free' do OpenRouter).")
+
+
+async def _grupos_ok(settings: Settings, cfg):
+    client = await _cliente_logado(settings)
+    try:
+        ok, _ = await _grupos_da_config(settings, cfg, client, mostrar=False)
+    finally:
+        await client.disconnect()
+    return ok
+
+
+async def cmd_classificar(settings: Settings, args) -> int:
+    from .classificador import classificar_historico
+
+    cfg = load_config(settings.config_path)
+    _checar_ia(settings, cfg)
+    ok = await _grupos_ok(settings, cfg)
+    conn = conectar(settings.data_dir)
+    try:
+        r = await asyncio.to_thread(
+            classificar_historico, conn, cfg, ok, args.dias, settings.openrouter_api_key, args.max
+        )
+    finally:
+        conn.close()
+    falhas = f" · lotes com falha: {r['falhas']}" if r["falhas"] else ""
+    print(
+        f"\nTextos distintos citando produtos: {r['total']} · já classificados antes: {r['ja_tinha']}\n"
+        f"Classificados agora: {r['classificadas']} em {r['requisicoes']} requisição(ões){falhas}\n"
+        f"Faltam: {r['restantes']} · cota livre para histórico hoje: {r['cota_livre']}"
+    )
+    if r["parou"]:
+        print(f"Parou: {r['parou']}.")
+    if r["restantes"]:
+        print("Rode 'classificar' de novo (amanhã, se a cota acabou) para continuar.")
+    print("Próximo passo: docker compose run --rm app relatorio")
+    return 0
+
+
+async def cmd_testar_ia(settings: Settings, args) -> int:
+    """Mesmo lote para cada modelo, lado a lado. Não grava no cache."""
+    from .classificador import pendentes, resumo_classificacao
+    from .ia import Cota, IAErro, classificar, uso_remoto
+    from .relatorio import _parcelado, brl
+
+    cfg = load_config(settings.config_path)
+    modelos = args.modelos or list(cfg.ia.modelos)
+    _checar_ia(settings, cfg, modelos)
+    ok = await _grupos_ok(settings, cfg)
+    conn = conectar(settings.data_dir)
+    try:
+        cota = Cota(conn, cfg.ia)
+        cota.ajustar(await asyncio.to_thread(uso_remoto, settings.openrouter_api_key))
+        if cota.livre_historico() < len(modelos):
+            print(f"Cota livre para histórico hoje: {cota.livre_historico()}; precisa de {len(modelos)}.")
+            return 1
+        _total, todos = pendentes(conn, cfg, ok, args.dias)
+        # amostra variada do primeiro produto: espalhada pela lista (alertas e não alertas)
+        todos = [v for v in todos if v.produto.nome == todos[0].produto.nome] if todos else []
+        n = min(args.lote, len(todos))
+        if not n:
+            print("Nenhuma mensagem pendente para testar (todas já classificadas?).")
+            return 1
+        passo = len(todos) / n
+        amostra = [todos[int(i * passo)] for i in range(n)]
+        textos = {i: v.texto for i, v in enumerate(amostra, 1)}
+
+        respostas = {}
+        for m in modelos:
+            t0 = time.monotonic()
+            try:
+                _m, out = await asyncio.to_thread(
+                    classificar, settings.openrouter_api_key, [m], amostra[0].produto, textos, cota
+                )
+                respostas[m] = (out, time.monotonic() - t0, "")
+            except IAErro as e:
+                respostas[m] = ({}, time.monotonic() - t0, str(e))
+    finally:
+        conn.close()
+
+    L = [f"Teste de modelos — produto: {amostra[0].produto.nome} · {n} mensagens", ""]
+    for i, m in enumerate(modelos):
+        out, dt, erro = respostas[m]
+        L.append(f"  M{i + 1} = {m}: {len(out)}/{n} respostas válidas em {dt:.0f}s {('ERRO: ' + erro) if erro else ''}")
+    for k, v in textos.items():
+        r = amostra[k - 1].regras
+        L += ["", "-" * 100, v.strip()[:600], "",
+              f"  regras: {'alerta' if r.dentro_do_limite else 'não alerta'} · à vista {brl(r.preco_avista)} · parcelado {_parcelado(r)}"]
+        for i, m in enumerate(modelos):
+            c = respostas[m][0].get(k)
+            L.append(f"  M{i + 1}: {resumo_classificacao(c) if c else '(sem resposta)'}" + (f" — {c.motivo}" if c else ""))
+    texto = "\n".join(L) + "\n"
+    print(texto)
+    pasta = settings.data_dir / "relatorios"
+    pasta.mkdir(exist_ok=True)
+    arq = pasta / f"teste-ia-{datetime.now():%Y%m%d-%H%M}.txt"
+    arq.write_text(texto, encoding="utf-8")
+    print(f"Salvo em data/relatorios/{arq.name}")
+    return 0
+
+
 # -------------------------------------------------------------------- logout
 async def cmd_logout(settings: Settings, _args) -> int:
     try:
@@ -268,6 +375,8 @@ COMANDOS = {
     "verificar": (cmd_verificar, "valida o config.yaml e confere se a conta participa dos grupos"),
     "importar": (cmd_importar, "importa o histórico dos grupos da config (retomável)"),
     "relatorio": (cmd_relatorio, "relatório de validação: o que teria sido encontrado no histórico"),
+    "classificar": (cmd_classificar, "IA: classifica o histórico em lotes (usa a cota diária grátis)"),
+    "testar-ia": (cmd_testar_ia, "IA: compara modelos com o mesmo lote de mensagens reais"),
     "logout": (cmd_logout, "encerra a sessão no Telegram e apaga o arquivo de sessão"),
     "monitor": (cmd_monitor, "monitor em tempo real (etapa 3)"),
 }
@@ -285,10 +394,15 @@ def build_parser() -> argparse.ArgumentParser:
         sp = sub.add_parser(nome, help=ajuda, description=ajuda)
         if nome == "grupos":
             sp.add_argument("--yaml", action="store_true", help="saída pronta para colar no config.yaml")
-        if nome in ("importar", "relatorio"):
+        if nome in ("importar", "relatorio", "classificar", "testar-ia"):
             sp.add_argument("--dias", type=int, default=90, help="quantos dias para trás (padrão: 90)")
         if nome == "relatorio":
             sp.add_argument("--todos", action="store_true", help="lista todas as ocorrências")
+        if nome == "classificar":
+            sp.add_argument("--max", type=int, default=None, help="no máximo N requisições nesta execução")
+        if nome == "testar-ia":
+            sp.add_argument("--modelos", nargs="+", help="IDs dos modelos (padrão: ia.modelos da config)")
+            sp.add_argument("--lote", type=int, default=20, help="quantas mensagens (padrão: 20)")
     return p
 
 
@@ -323,7 +437,7 @@ def main(argv: list[str] | None = None) -> int:
 
     # Comandos interativos/curtos só logam no console; o monitor também em arquivo.
     setup_logging(
-        settings.logs_dir if args.comando in ("monitor", "importar") else None,
+        settings.logs_dir if args.comando in ("monitor", "importar", "classificar") else None,
         logging.DEBUG if args.verbose else logging.INFO,
     )
 

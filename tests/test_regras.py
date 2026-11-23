@@ -151,6 +151,12 @@ class TestPrecos(unittest.TestCase):
     def test_a_partir_de(self):
         self.assertEqual(oc("Galaxy S25 a partir de R$ 3.199").preco_avista, 3199)
 
+    def test_estatistica_de_preco_nao_e_oferta(self):
+        o = oc("Smartphone Samsung Galaxy S25 256 GB\nR$ 3.748,50 em 12 parcelas no cartão de crédito\n"
+               "Loja: Amazon\nMenor preço em 90 dias: R$ 3.580,71\nMediana dos preços de 90 dias: R$ 3.979,00")
+        self.assertIsNone(o.preco_avista)
+        self.assertEqual((o.parcelas, o.preco_parcelado_total), (12, 3748.50))
+
 
 if __name__ == "__main__":
     unittest.main()

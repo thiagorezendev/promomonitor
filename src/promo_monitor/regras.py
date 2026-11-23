@@ -86,14 +86,16 @@ _UNIDADE_RE = re.compile(
 )
 _ANTES_PARCELA_RE = re.compile(r"(\d{1,2})\s?(?:x|vezes)\s*(?:de\s*)?(?:r\$|rs)?\s*$")
 _DEPOIS_PARCELAS_RE = re.compile(
-    r"^\s*(?:,|-)?\s*(?P<em>(?:em|parcelado em|ou em)\s*(?:ate\s*)?|ate\s*)?(?P<n>\d{1,2})\s?(?:x|vezes)(?![a-z0-9])"
+    r"^\s*(?:,|-)?\s*(?P<em>(?:em|parcelado em|ou em)\s*(?:ate\s*)?|ate\s*)?(?P<n>\d{1,2})\s?(?:x|vezes|parcelas)(?![a-z0-9])"
 )
 _LINHA_SO_PARCELAS_RE = re.compile(r"^(?:ou\s*)?(?:em|parcelado em)?\s*(?:ate\s*)?(\d{1,2})\s?(?:x|vezes)(?![a-z0-9])")
 _ANTES_DE_RE = re.compile(r"(?:^|[\s:(])(?:de|antes|era|preco normal|de:)\s*(?:r\$|rs)?\s*$")
 _ANTES_IGNORAR_RE = re.compile(
     r"(?:economiz\w*|economia|desconto|desc\.?|cashback|frete|off|cupom de|ganhe|ganha|volta|bonus|"
     r"menos|compras? (?:a partir de|acima de)|acima de|minimo|limite|saldo|credito|"
-    r"reembolso|abaixou|caiu|baixou)\s*(?:de\s*)?(?:r\$|rs)?\s*$"
+    r"reembolso|abaixou|caiu|baixou|"
+    # estatística de outro período ("Menor preço em 90 dias: R$ ...", "Mediana: R$ ...")
+    r"(?:menor|maior) preco (?:em|dos|nos|de) (?:ultimos )?\d+ dias:?|median\w*.*|media\b.*)\s*(?:de\s*)?(?:r\$|rs)?\s*$"
 )
 _DEPOIS_IGNORAR_RE = re.compile(r"^\s*(?:de desconto|off\b|de cashback|em cashback|de volta|de economia|a menos)")
 _POR_RE = re.compile(r"(?:^|\s)(?:por|pix|apenas|so|sai a|sai por|saindo por|valor)\s*:?\s*$")

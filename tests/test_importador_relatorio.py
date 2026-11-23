@@ -201,7 +201,7 @@ class TestRelatorio(unittest.TestCase):
         self.assertIn("DENTRO DO LIMITE (teriam gerado alerta): 3", txt)
         self.assertIn("https://t.me/canalpromo/8", txt)
         self.assertIn("https://t.me/canalpromo/9", txt)
-        self.assertIn("(+1 grupos)", txt)
+        self.assertIn("(também em: Outro Canal)", txt)
         self.assertIn("https://t.me/canalpromo/1", txt)
         self.assertIn("ACIMA DO LIMITE: 1", txt)
         self.assertIn("SEM PREÇO IDENTIFICADO: 1", txt)

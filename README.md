@@ -4,8 +4,8 @@ Monitora grupos/canais de promoção do Telegram **em que você já participa** 
 seu, quando aparece um produto da sua lista dentro do preço. Guarda histórico para responder
 "qual foi o menor preço nos últimos 90 dias".
 
-> **Status:** em desenvolvimento — etapa 2 (importação de histórico e relatório de validação
-> só com regras). Alertas em tempo real e IA chegam nas próximas etapas.
+> **Status:** em desenvolvimento — etapa 2 (importação de histórico e relatório de validação,
+> com regras e IA opcional). Alertas em tempo real chegam na etapa 3.
 
 **Somente leitura.** O app usa a sua conta só para *ler* os grupos listados na config. Ele nunca
 envia, encaminha, reage, marca como lido, entra ou sai de grupos — isso é garantido por uma trava
@@ -37,7 +37,12 @@ docker compose run --rm app relatorio       # o que teria sido encontrado no his
 ```
 
 Comandos disponíveis: `login`, `grupos`, `verificar`, `importar [--dias N]`,
-`relatorio [--dias N] [--todos]`, `logout` (encerra a sessão no Telegram e apaga o arquivo local).
+`relatorio [--dias N] [--todos]`, `classificar`, `testar-ia`, `logout` (encerra a sessão no
+Telegram e apaga o arquivo local).
+
+O `importar` guarda **todas** as mensagens com texto dos grupos, não só as dos produtos atuais:
+para consultar um produto novo, basta colocá-lo no `config.yaml` e rodar `relatorio`. Depois da
+primeira vez, `importar` só busca o que chegou desde a última execução.
 
 Supergrupos com tópicos (fórum): o comando `grupos` lista os tópicos. Para ler só alguns:
 
@@ -45,8 +50,30 @@ Supergrupos com tópicos (fórum): o comando `grupos` lista os tópicos. Para le
 grupos:
   - grupo: -1009876543210
     topicos: [1, 245]   # 1 = "Geral"
-``` Ainda **não** use `docker compose up -d`: o monitor em tempo real é da
-etapa 3.
+```
+
+Ainda **não** use `docker compose up -d`: o monitor em tempo real é da etapa 3.
+
+## IA (opcional, gratuita)
+
+As regras sempre rodam primeiro; a IA só confirma o que elas acharam (é a variante certa? não é
+acessório?) e corrige o preço final (cupom, PIX, parcelamento). Usa modelos `:free` do
+[OpenRouter](https://openrouter.ai), sem créditos: **50 requisições por dia**.
+
+1. Crie uma chave em <https://openrouter.ai/settings/keys> (sugestão: limite de gasto US$ 0,01) e
+   coloque em `OPENROUTER_API_KEY` no `.env`.
+2. No `config.yaml`: `ia.habilitada: true` e `ia.modelos` com IDs `:free` atuais (o 1º é o
+   preferido; os outros são reserva). Os modelos gratuitos mudam com frequência.
+3. `docker compose run --rm app testar-ia --modelos <id1> <id2>` manda o mesmo lote de 20
+   mensagens para cada modelo e mostra as respostas lado a lado (1 requisição por modelo).
+4. `docker compose run --rm app classificar` classifica o histórico em lotes de 20; repostagens
+   iguais são enviadas uma vez só e o resultado fica guardado. Se a cota do dia acabar, rode de
+   novo no dia seguinte. Depois, `relatorio` mostra o que a IA confirmou, corrigiu ou descartou.
+
+Do limite diário, `ia.reserva_tempo_real` (padrão 20) fica guardado para os alertas em tempo
+real. Só o texto público da promoção vai para a IA (sem nome de grupo nem dados da conta); modelos
+gratuitos podem usar o que recebem para treino. A resposta da IA só é aceita como JSON validado
+(produto sim/não, preços, parcelas) e nunca vira comando; se a IA falhar, valem as regras.
 
 ## Segurança — leia
 

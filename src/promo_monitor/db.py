@@ -6,6 +6,7 @@ import json
 import sqlite3
 from pathlib import Path
 
+from .ia import SCHEMA_IA
 from .settings import secure_file
 
 SCHEMA = """
@@ -75,13 +76,15 @@ def _migrar_importacao(conn: sqlite3.Connection) -> None:
 
 def conectar(data_dir: Path) -> sqlite3.Connection:
     path = data_dir / "promo.db"
-    conn = sqlite3.connect(path)
+    # check_same_thread=False: a IA roda em asyncio.to_thread (uma thread por vez usa a conexão)
+    conn = sqlite3.connect(path, check_same_thread=False)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA journal_mode=WAL")
     conn.execute("PRAGMA synchronous=NORMAL")
     conn.executescript(SCHEMA)
     _migrar_importacao(conn)
     conn.execute(SCHEMA_IMPORTACAO)
+    conn.executescript(SCHEMA_IA)
     for p in (path, path.with_name(path.name + "-wal"), path.with_name(path.name + "-shm")):
         secure_file(p)
     return conn
