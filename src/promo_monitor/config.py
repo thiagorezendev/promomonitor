@@ -114,6 +114,36 @@ def _grupo(g: Any, where: str) -> GrupoConfig:
     return GrupoConfig(ref, tuple(sorted(set(topicos))))
 
 
+def parse_produto(p: Any, where: str = "produto") -> Produto:
+    """Valida um produto (da config ou cadastrado pelo bot) com as mesmas regras."""
+    p = _mapping(p, where)
+    nome = p.get("nome")
+    if not isinstance(nome, str) or not nome.strip():
+        raise ConfigError(f"{where}.nome: obrigatório.")
+    if len(nome) > 80:
+        raise ConfigError(f"{where}.nome: no máximo 80 caracteres.")
+    where = f'produto "{nome}"'
+    incluir = _str_list(p.get("incluir"), f"{where}.incluir")
+    if not incluir:
+        raise ConfigError(f"{where}.incluir: informe pelo menos um termo.")
+    preco_min = _number(p.get("preco_min"), f"{where}.preco_min") or 0.0
+    preco_max = _number(p.get("preco_max"), f"{where}.preco_max")
+    preco_max_parc = _number(p.get("preco_max_parcelado"), f"{where}.preco_max_parcelado")
+    if preco_max is None and preco_max_parc is None:
+        raise ConfigError(f"{where}: informe preco_max e/ou preco_max_parcelado.")
+    for limite_nome, valor in (("preco_max", preco_max), ("preco_max_parcelado", preco_max_parc)):
+        if valor is not None and valor < preco_min:
+            raise ConfigError(f"{where}: {limite_nome} menor que preco_min.")
+    return Produto(
+        nome=nome.strip(),
+        incluir=incluir,
+        excluir=_str_list(p.get("excluir"), f"{where}.excluir"),
+        preco_max=preco_max,
+        preco_max_parcelado=preco_max_parc,
+        preco_min=preco_min,
+    )
+
+
 def parse_config(data: Any) -> AppConfig:
     if not isinstance(data, dict):
         raise ConfigError("config.yaml vazio ou mal formatado.")
@@ -154,36 +184,11 @@ def parse_config(data: Any) -> AppConfig:
     produtos = []
     nomes: set[str] = set()
     for i, p in enumerate(produtos_raw):
-        where = f"produtos[{i}]"
-        p = _mapping(p, where)
-        nome = p.get("nome")
-        if not isinstance(nome, str) or not nome.strip():
-            raise ConfigError(f"{where}.nome: obrigatório.")
-        where = f'produto "{nome}"'
-        if nome in nomes:
-            raise ConfigError(f"{where}: nome repetido.")
-        nomes.add(nome)
-        incluir = _str_list(p.get("incluir"), f"{where}.incluir")
-        if not incluir:
-            raise ConfigError(f"{where}.incluir: informe pelo menos um termo.")
-        preco_min = _number(p.get("preco_min"), f"{where}.preco_min") or 0.0
-        preco_max = _number(p.get("preco_max"), f"{where}.preco_max")
-        preco_max_parc = _number(p.get("preco_max_parcelado"), f"{where}.preco_max_parcelado")
-        if preco_max is None and preco_max_parc is None:
-            raise ConfigError(f"{where}: informe preco_max e/ou preco_max_parcelado.")
-        for limite_nome, valor in (("preco_max", preco_max), ("preco_max_parcelado", preco_max_parc)):
-            if valor is not None and valor < preco_min:
-                raise ConfigError(f"{where}: {limite_nome} menor que preco_min.")
-        produtos.append(
-            Produto(
-                nome=nome.strip(),
-                incluir=incluir,
-                excluir=_str_list(p.get("excluir"), f"{where}.excluir"),
-                preco_max=preco_max,
-                preco_max_parcelado=preco_max_parc,
-                preco_min=preco_min,
-            )
-        )
+        produto = parse_produto(p, f"produtos[{i}]")
+        if produto.nome in nomes:
+            raise ConfigError(f'produto "{produto.nome}": nome repetido.')
+        nomes.add(produto.nome)
+        produtos.append(produto)
 
     return AppConfig(
         grupos=tuple(grupos),

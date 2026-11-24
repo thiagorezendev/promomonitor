@@ -52,13 +52,13 @@ class Bot:
         return f"Bot(chat_id={self.chat_id})"
 
     # ---------------------------------------------------------------- baixo nível
-    def _chamar_sync(self, metodo: str, dados: bytes, tipo: str) -> dict:
+    def _chamar_sync(self, metodo: str, dados: bytes, tipo: str, timeout: float | None = None) -> dict:
         req = urllib.request.Request(
             f"https://api.telegram.org/bot{self._token}/{metodo}",
             data=dados, headers={"Content-Type": tipo}, method="POST",
         )
         try:
-            with urllib.request.urlopen(req, timeout=self.timeout) as r:
+            with urllib.request.urlopen(req, timeout=timeout or self.timeout) as r:
                 return json.loads(r.read())
         except urllib.error.HTTPError as e:
             try:
@@ -98,6 +98,26 @@ class Bot:
     async def verificar(self) -> str:
         me = await self._chamar("getMe", json_corpo={})
         return me.get("username", "?")
+
+    async def receber(self, offset: int | None, espera: int = 50) -> list[dict]:
+        """Mensagens novas enviadas ao bot (long polling). Quem chama filtra o remetente."""
+        corpo = {"timeout": espera, "allowed_updates": ["message"]}
+        if offset is not None:
+            corpo["offset"] = offset
+        r = await asyncio.to_thread(
+            self._chamar_sync, "getUpdates", json.dumps(corpo).encode(), "application/json", espera + 15
+        )
+        if not r.get("ok"):
+            raise BotErro(f"getUpdates: {r.get('error_code')} {str(r.get('description', ''))[:200]}")
+        return r.get("result") or []
+
+    async def responder(self, texto: str) -> None:
+        """Resposta a um comando do dono: texto puro, sem formatação."""
+        for i in range(0, max(len(texto), 1), LIMITE_TEXTO):
+            await self._chamar("sendMessage", json_corpo={
+                "chat_id": self.chat_id, "text": texto[i : i + LIMITE_TEXTO],
+                "link_preview_options": {"is_disabled": True},
+            })
 
     async def texto(self, html: str, *, botao: tuple[str, str] | None = None, plano: str | None = None) -> None:
         """Envia HTML; se o Telegram recusar a formatação, reenvia ``plano`` sem formatação."""

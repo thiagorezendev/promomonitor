@@ -17,6 +17,7 @@ from telethon import functions
 from . import __version__
 from .config import load_config
 from .db import conectar
+from .produtos_bot import efetivos
 from .grupos import resolver_grupos
 from .logs import setup_logging
 from .settings import ConfigError, Settings, load_settings, secure_dir
@@ -227,10 +228,11 @@ async def cmd_relatorio(settings: Settings, args) -> int:
     from .relatorio import gerar
 
     cfg = load_config(settings.config_path)
-    if not cfg.produtos:
-        raise ConfigError("nenhum produto em 'produtos:'.")
     conn = conectar(settings.data_dir)
     try:
+        cfg = efetivos(conn, cfg)
+        if not cfg.produtos:
+            raise ConfigError("nenhum produto (nem no config.yaml, nem cadastrado pelo bot).")
         ok = _grupos_locais(conn, cfg)
         texto = gerar(conn, cfg, ok, args.dias, todos=args.todos)
     finally:
@@ -276,6 +278,7 @@ async def cmd_classificar(settings: Settings, args) -> int:
     _checar_ia(settings, cfg)
     conn = conectar(settings.data_dir)
     try:
+        cfg = efetivos(conn, cfg)
         ok = _grupos_locais(conn, cfg)
         r = await asyncio.to_thread(
             classificar_historico, conn, cfg, ok, args.dias, settings.openrouter_api_key, args.max
@@ -307,6 +310,7 @@ async def cmd_testar_ia(settings: Settings, args) -> int:
     _checar_ia(settings, cfg, modelos)
     conn = conectar(settings.data_dir)
     try:
+        cfg = efetivos(conn, cfg)
         ok = _grupos_locais(conn, cfg)
         cota = Cota(conn, cfg.ia)
         cota.ajustar(await asyncio.to_thread(uso_remoto, settings.openrouter_api_key))
@@ -402,10 +406,8 @@ async def cmd_monitor(settings: Settings, _args) -> int:
     from .historico import reconstruir_se_preciso
     from .monitor import Monitor
 
-    cfg = load_config(settings.config_path)
-    if not cfg.produtos:
-        raise ConfigError("nenhum produto em 'produtos:'.")
-    bot = _bot(settings, cfg)
+    cfg_base = load_config(settings.config_path)
+    bot = _bot(settings, cfg_base)
     try:
         nome_bot = await bot.verificar()
     except BotErro as e:
@@ -414,6 +416,9 @@ async def cmd_monitor(settings: Settings, _args) -> int:
     client = await _cliente_logado(settings, receive_updates=True)
     conn = conectar(settings.data_dir)
     try:
+        cfg = efetivos(conn, cfg_base)
+        if not cfg.produtos:
+            log.warning("Nenhum produto ainda: cadastre pelo bot (/novo) ou em 'produtos:' no config.yaml.")
         ok, problemas = await _grupos_da_config(settings, cfg, client, mostrar=False)
         if problemas:
             log.warning("%d grupo(s) da config com problema (veja 'verificar'); seguindo com os demais.", problemas)
@@ -430,12 +435,16 @@ async def cmd_monitor(settings: Settings, _args) -> int:
         try:
             await bot.texto(
                 f"✅ Monitor ligado: {len(ok)} grupos · produtos: "
-                + ", ".join(p.nome for p in cfg.produtos) + f"\n{ia_txt}"
+                + (", ".join(p.nome for p in cfg.produtos) or "nenhum") + f"\n{ia_txt}"
+                + "\nMande /ajuda para gerenciar os produtos por aqui."
             )
         except BotErro as e:
             log.error("Não consegui mandar mensagem pelo bot (%s). Você já abriu o bot e tocou em Iniciar?", e)
             return 2
-        await Monitor(client, conn, cfg, ok, bot, settings.openrouter_api_key, settings.data_dir).rodar()
+        mon = Monitor(client, conn, cfg, ok, bot, settings.openrouter_api_key, settings.data_dir,
+                      ouvir_comandos=True)
+        mon.cfg_base = cfg_base
+        await mon.rodar()
     finally:
         await client.disconnect()
         conn.close()
@@ -453,6 +462,7 @@ async def cmd_testar_bot(settings: Settings, _args) -> int:
     client = await _cliente_logado(settings)
     conn = conectar(settings.data_dir)
     try:
+        cfg = efetivos(conn, cfg)
         ok, _ = await _grupos_da_config(settings, cfg, client, mostrar=False)
         await asyncio.to_thread(reconstruir_se_preciso, conn, cfg, ok)
         por_chat = {d.peer_id: d for _g, d in ok}

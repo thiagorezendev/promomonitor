@@ -8,6 +8,7 @@ from pathlib import Path
 
 from .historico import SCHEMA_HISTORICO
 from .ia import SCHEMA_IA
+from .produtos_bot import SCHEMA_PRODUTOS_BOT
 from .settings import secure_file
 
 SCHEMA = """
@@ -87,6 +88,7 @@ def conectar(data_dir: Path) -> sqlite3.Connection:
     conn.execute(SCHEMA_IMPORTACAO)
     conn.executescript(SCHEMA_IA)
     conn.executescript(SCHEMA_HISTORICO)
+    conn.executescript(SCHEMA_PRODUTOS_BOT)
     for p in (path, path.with_name(path.name + "-wal"), path.with_name(path.name + "-shm")):
         secure_file(p)
     return conn

@@ -117,9 +117,11 @@ async def enviar_alerta(bot: Bot, client, produto, oc, dialogo, msg, menor_avist
 # ------------------------------------------------------------------- monitor
 class Monitor:
     def __init__(self, client, conn: sqlite3.Connection, cfg: AppConfig, grupos: list, bot: Bot,
-                 chave_ia: str = "", data_dir=None):
+                 chave_ia: str = "", data_dir=None, ouvir_comandos: bool = False):
         self.client, self.conn, self.cfg, self.bot = client, conn, cfg, bot
+        self.cfg_base = cfg  # config.yaml puro; produtos do bot vão por cima (produtos_bot.efetivos)
         self.data_dir = data_dir
+        self.ouvir_comandos = ouvir_comandos
         self.chave_ia = chave_ia
         self.ia_ligada = bool(cfg.ia.habilitada and chave_ia and cfg.ia.modelos)
         self.cota = Cota(conn, cfg.ia)
@@ -130,6 +132,12 @@ class Monitor:
         self._em_andamento: set[tuple[str, int, int]] = set()
         self.stats = {"mensagens": 0, "alertas": 0, "repetidos": 0, "erros_envio": 0,
                       "ia_consultas": 0, "ia_descartes": 0, "ia_falhas": 0}
+
+    def atualizar_produtos(self, cfg: AppConfig) -> None:
+        """Troca a lista de produtos sem reiniciar (comandos do bot)."""
+        self.cfg = cfg
+        self.produtos = {p.nome: p for p in cfg.produtos}
+        log.info("Produtos monitorados agora: %s", ", ".join(self.produtos) or "(nenhum)")
 
     def _aceita(self, chat_id: int, msg) -> tuple | None:
         par = self.por_chat.get(chat_id)
@@ -290,6 +298,10 @@ class Monitor:
         tarefas = [asyncio.create_task(self.relatorio_periodico())]
         if self.data_dir is not None:
             tarefas.append(asyncio.create_task(self.backup_diario()))
+        if self.ouvir_comandos:
+            from .comandos import Comandos
+
+            tarefas.append(asyncio.create_task(Comandos(self, self.data_dir).ouvir()))
         try:
             await self.recuperar()
         except Exception:  # noqa: BLE001

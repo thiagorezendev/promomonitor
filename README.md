@@ -132,6 +132,35 @@ Com o monitor ligado, `relatorio`, `classificar`, `testar-ia` e `backup` funcion
 Os comandos que usam a sessão do Telegram (`importar`, `grupos`, `verificar`, `testar-bot`) pedem
 para parar o monitor antes (`docker compose stop`) — o monitor já mantém o histórico atualizado.
 
+### Gerenciar produtos pelo Telegram
+
+Com o monitor ligado, mande comandos para o seu bot (só o seu ID é atendido; qualquer outra
+pessoa é ignorada sem resposta):
+
+| Comando | O que faz |
+|---|---|
+| `/produtos` | lista os produtos monitorados e os limites |
+| `/novo` | cadastra (ou substitui) um produto — exemplo abaixo |
+| `/preco <nome> <valor>` | muda o limite à vista e parcelado (`... <valor> parcelado <valor>` para separar) |
+| `/remover <nome>` | para de monitorar |
+| `/menor <nome>` | menor preço dos últimos 90 dias |
+| `/ajuda` | mostra os comandos |
+
+```
+/novo Galaxy S25 Ultra
+incluir: s25 ultra, s25u
+excluir: capa
+max: 5500
+parcelado: 5800
+min: 3000
+```
+
+Vale na hora, sem reiniciar, e funciona igual a um produto do `config.yaml` (mesmas regras, IA,
+deduplicação e histórico). Sem `min`, o padrão é metade do limite. O que é cadastrado pelo bot
+fica no banco (`data/promo.db`) e vale por cima do `config.yaml` (mesmo nome = substitui;
+`/remover` também esconde um produto do `config.yaml`). Grupos, IA e exclusões globais só mudam
+no `config.yaml`.
+
 ## IA (opcional, gratuita)
 
 As regras sempre rodam primeiro; a IA só confirma o que elas acharam (é a variante certa? não é
