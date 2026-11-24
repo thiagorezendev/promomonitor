@@ -4,8 +4,8 @@ Monitora grupos/canais de promoção do Telegram **em que você já participa** 
 seu, quando aparece um produto da sua lista dentro do preço. Guarda histórico para responder
 "qual foi o menor preço nos últimos 90 dias".
 
-> **Status:** em desenvolvimento — etapa 2 (importação de histórico e relatório de validação,
-> com regras e IA opcional). Alertas em tempo real chegam na etapa 3.
+> **Status:** em desenvolvimento — etapa 3 (alertas em tempo real pelo bot, só com regras).
+> A IA no tempo real chega na etapa 4; hoje ela é usada no relatório do histórico.
 
 **Somente leitura.** O app usa a sua conta só para *ler* os grupos listados na config. Ele nunca
 envia, encaminha, reage, marca como lido, entra ou sai de grupos — isso é garantido por uma trava
@@ -37,8 +37,8 @@ docker compose run --rm app relatorio       # o que teria sido encontrado no his
 ```
 
 Comandos disponíveis: `login`, `grupos`, `verificar`, `importar [--dias N]`,
-`relatorio [--dias N] [--todos]`, `classificar`, `testar-ia`, `logout` (encerra a sessão no
-Telegram e apaga o arquivo local).
+`relatorio [--dias N] [--todos]`, `classificar`, `testar-ia`, `testar-bot`, `monitor`, `logout`
+(encerra a sessão no Telegram e apaga o arquivo local).
 
 O `importar` guarda **todas** as mensagens com texto dos grupos, não só as dos produtos atuais:
 para consultar um produto novo, basta colocá-lo no `config.yaml` e rodar `relatorio`. Depois da
@@ -52,7 +52,24 @@ grupos:
     topicos: [1, 245]   # 1 = "Geral"
 ```
 
-Ainda **não** use `docker compose up -d`: o monitor em tempo real é da etapa 3.
+## Alertas em tempo real
+
+1. Crie um bot no [@BotFather](https://t.me/BotFather) e coloque o token em `TG_BOT_TOKEN` no `.env`.
+2. Abra o seu bot no Telegram e toque em **Iniciar** (bot não pode mandar a primeira mensagem).
+3. Rode `verificar`: ele mostra o seu ID numérico; coloque em `notificacao.chat_id` no `config.yaml`.
+   O bot só manda mensagem para esse ID e não lê nada que mandem para ele.
+4. `docker compose run --rm app testar-bot` manda um alerta de exemplo (marcado `[TESTE]`).
+5. `docker compose up -d` liga o monitor (volta sozinho após reiniciar a máquina).
+   Acompanhe com `docker compose logs -f` ou `data/logs/app.log`.
+
+Cada alerta traz o produto, preço à vista, parcelado, o grupo, o **menor preço dos últimos 90 dias**
+para comparar, a mensagem original (formatação, links e foto) e o botão **Abrir no grupo**. A mesma
+oferta repostada em vários grupos (algum preço igual, em 24h) gera um alerta só. Ao religar, o
+monitor busca o que chegou enquanto estava desligado e alerta o que tiver até 3 horas.
+
+Com o monitor ligado, `relatorio`, `classificar` e `testar-ia` funcionam normalmente. Os comandos
+que usam a sessão do Telegram (`importar`, `grupos`, `verificar`, `testar-bot`) pedem para parar o
+monitor antes (`docker compose stop`) — o monitor já mantém o histórico atualizado sozinho.
 
 ## IA (opcional, gratuita)
 

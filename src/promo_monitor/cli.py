@@ -36,10 +36,10 @@ class NaoLogado(Exception):
     pass
 
 
-async def _cliente_logado(settings: Settings):
+async def _cliente_logado(settings: Settings, *, receive_updates: bool = False):
     if not session_file(settings).exists():
         raise NaoLogado()
-    client = build_client(settings)
+    client = build_client(settings, receive_updates=receive_updates)
     await client.connect()
     if not await client.is_user_authorized():
         await client.disconnect()
@@ -188,6 +188,12 @@ async def cmd_verificar(settings: Settings, _args) -> int:
 
     client = await _cliente_logado(settings)
     try:
+        me = await client.get_me()
+        print(f"\nConta: {me.first_name or ''} (@{me.username or '-'}) · seu ID numérico: {me.id}")
+        if cfg.notificacao.chat_id is None:
+            print(f"  → para receber os alertas, coloque em config.yaml:  notificacao.chat_id: {me.id}")
+        elif cfg.notificacao.chat_id != me.id:
+            print("  ! notificacao.chat_id é diferente do ID desta conta (ok se for de propósito).")
         _ok, p = await _grupos_da_config(settings, cfg, client, mostrar=True)
         problemas += p
     finally:
@@ -223,13 +229,9 @@ async def cmd_relatorio(settings: Settings, args) -> int:
     cfg = load_config(settings.config_path)
     if not cfg.produtos:
         raise ConfigError("nenhum produto em 'produtos:'.")
-    client = await _cliente_logado(settings)
-    try:
-        ok, _ = await _grupos_da_config(settings, cfg, client, mostrar=False)
-    finally:
-        await client.disconnect()
     conn = conectar(settings.data_dir)
     try:
+        ok = _grupos_locais(conn, cfg)
         texto = gerar(conn, cfg, ok, args.dias, todos=args.todos)
     finally:
         conn.close()
@@ -250,12 +252,20 @@ def _checar_ia(settings: Settings, cfg, modelos=None) -> None:
         raise ConfigError("ia.modelos vazio no config.yaml (IDs ':free' do OpenRouter).")
 
 
-async def _grupos_ok(settings: Settings, cfg):
-    client = await _cliente_logado(settings)
-    try:
-        ok, _ = await _grupos_da_config(settings, cfg, client, mostrar=False)
-    finally:
-        await client.disconnect()
+def _grupos_locais(conn, cfg) -> list:
+    """Grupos da config casados com os já importados (tabela chats), sem usar o Telegram.
+
+    Assim relatorio/classificar/testar-ia rodam com o monitor ligado (que segura a sessão).
+    """
+    from .grupos import Dialogo
+
+    dialogos = [
+        Dialogo(r["chat_id"], r["titulo"], r["username"], "?", bool(r["forum"]))
+        for r in conn.execute("SELECT * FROM chats")
+    ]
+    ok, erros = resolver_grupos(cfg.grupos, dialogos)
+    if erros:
+        print(f"Aviso: {len(erros)} grupo(s) da config ainda não importado(s); rode 'importar'.", file=sys.stderr)
     return ok
 
 
@@ -264,9 +274,9 @@ async def cmd_classificar(settings: Settings, args) -> int:
 
     cfg = load_config(settings.config_path)
     _checar_ia(settings, cfg)
-    ok = await _grupos_ok(settings, cfg)
     conn = conectar(settings.data_dir)
     try:
+        ok = _grupos_locais(conn, cfg)
         r = await asyncio.to_thread(
             classificar_historico, conn, cfg, ok, args.dias, settings.openrouter_api_key, args.max
         )
@@ -295,9 +305,9 @@ async def cmd_testar_ia(settings: Settings, args) -> int:
     cfg = load_config(settings.config_path)
     modelos = args.modelos or list(cfg.ia.modelos)
     _checar_ia(settings, cfg, modelos)
-    ok = await _grupos_ok(settings, cfg)
     conn = conectar(settings.data_dir)
     try:
+        ok = _grupos_locais(conn, cfg)
         cota = Cota(conn, cfg.ia)
         cota.ajustar(await asyncio.to_thread(uso_remoto, settings.openrouter_api_key))
         if cota.livre_historico() < len(modelos):
@@ -364,8 +374,88 @@ async def cmd_logout(settings: Settings, _args) -> int:
 
 
 # ------------------------------------------------------------------- monitor
-async def cmd_monitor(_settings: Settings, _args) -> int:
-    log.error("O monitor em tempo real ainda não foi implementado (etapa 3 do projeto).")
+def _bot(settings: Settings, cfg):
+    from .bot import Bot
+
+    if not settings.bot_token:
+        raise ConfigError("TG_BOT_TOKEN vazio no .env (crie o bot no @BotFather).")
+    if cfg.notificacao.chat_id is None:
+        raise ConfigError("notificacao.chat_id vazio no config.yaml ('verificar' mostra o seu ID).")
+    return Bot(settings.bot_token, cfg.notificacao.chat_id)
+
+
+async def cmd_monitor(settings: Settings, _args) -> int:
+    from .bot import BotErro
+    from .historico import reconstruir_se_preciso
+    from .monitor import Monitor
+
+    cfg = load_config(settings.config_path)
+    if not cfg.produtos:
+        raise ConfigError("nenhum produto em 'produtos:'.")
+    bot = _bot(settings, cfg)
+    try:
+        nome_bot = await bot.verificar()
+    except BotErro as e:
+        log.error("O bot não respondeu (%s). Confira TG_BOT_TOKEN.", e)
+        return 2
+    client = await _cliente_logado(settings, receive_updates=True)
+    conn = conectar(settings.data_dir)
+    try:
+        ok, problemas = await _grupos_da_config(settings, cfg, client, mostrar=False)
+        if problemas:
+            log.warning("%d grupo(s) da config com problema (veja 'verificar'); seguindo com os demais.", problemas)
+        await asyncio.to_thread(reconstruir_se_preciso, conn, cfg, ok)
+        log.info("Bot @%s pronto; alertas vão para o chat_id configurado.", nome_bot)
+        try:
+            await bot.texto(
+                f"✅ Monitor ligado: {len(ok)} grupos · produtos: "
+                + ", ".join(p.nome for p in cfg.produtos)
+            )
+        except BotErro as e:
+            log.error("Não consegui mandar mensagem pelo bot (%s). Você já abriu o bot e tocou em Iniciar?", e)
+            return 2
+        await Monitor(client, conn, cfg, ok, bot).rodar()
+    finally:
+        await client.disconnect()
+        conn.close()
+    return 0
+
+
+async def cmd_testar_bot(settings: Settings, _args) -> int:
+    """Manda um alerta de exemplo com a oferta mais recente do histórico (marcado [TESTE])."""
+    from .historico import menores, reconstruir_se_preciso
+    from .monitor import enviar_alerta
+    from .regras import Ocorrencia
+
+    cfg = load_config(settings.config_path)
+    bot = _bot(settings, cfg)
+    client = await _cliente_logado(settings)
+    conn = conectar(settings.data_dir)
+    try:
+        ok, _ = await _grupos_da_config(settings, cfg, client, mostrar=False)
+        await asyncio.to_thread(reconstruir_se_preciso, conn, cfg, ok)
+        por_chat = {d.peer_id: d for _g, d in ok}
+        for p in cfg.produtos:
+            r = conn.execute(
+                "SELECT * FROM ocorrencias WHERE produto = ? AND preco_avista IS NOT NULL "
+                "ORDER BY data DESC LIMIT 1", (p.nome,)
+            ).fetchone()
+            if not r or r["chat_id"] not in por_chat:
+                print(f"{p.nome}: nenhuma oferta no histórico para usar de exemplo.")
+                continue
+            d = por_chat[r["chat_id"]]
+            msg = await client.get_messages(await client.get_input_entity(d.peer_id), ids=r["msg_id"])
+            if msg is None:
+                print(f"{p.nome}: a mensagem de exemplo não existe mais no grupo.")
+                continue
+            oc = Ocorrencia(p.nome, r["preco_avista"], r["parcelas"], r["valor_parcela"], r["parcelado_total"],
+                            None if r["sem_juros"] is None else bool(r["sem_juros"]), True)
+            m_av, m_pa = menores(conn, p.nome, sem=(r["chat_id"], r["msg_id"]))
+            await enviar_alerta(bot, client, p, oc, d, msg, m_av, m_pa, teste=True)
+            print(f"{p.nome}: alerta de teste enviado (oferta mais recente do histórico, {d.titulo}).")
+    finally:
+        await client.disconnect()
+        conn.close()
     return 0
 
 
@@ -378,8 +468,13 @@ COMANDOS = {
     "classificar": (cmd_classificar, "IA: classifica o histórico em lotes (usa a cota diária grátis)"),
     "testar-ia": (cmd_testar_ia, "IA: compara modelos com o mesmo lote de mensagens reais"),
     "logout": (cmd_logout, "encerra a sessão no Telegram e apaga o arquivo de sessão"),
-    "monitor": (cmd_monitor, "monitor em tempo real (etapa 3)"),
+    "monitor": (cmd_monitor, "monitor em tempo real: alerta pelo bot (use com docker compose up -d)"),
+    "testar-bot": (cmd_testar_bot, "manda pelo bot um alerta de exemplo, com uma oferta do histórico"),
 }
+
+
+# Comandos que não usam a sessão do Telegram (rodam com o monitor ligado).
+SEM_SESSAO = {"relatorio", "classificar", "testar-ia"}
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -424,16 +519,17 @@ def main(argv: list[str] | None = None) -> int:
 
     # Uma sessão do Telegram não pode ser usada por dois processos ao mesmo tempo
     # (o arquivo de sessão é SQLite: um fica esperando o outro).
-    trava = open(settings.sessions_dir / f"{settings.session_name}.lock", "w")
-    try:
-        fcntl.flock(trava, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except BlockingIOError:
-        print(
-            "Outro comando já está usando a sessão do Telegram (ex.: 'importar' ou o monitor). "
-            "Espere ele terminar ou pare-o antes.",
-            file=sys.stderr,
-        )
-        return 4
+    if args.comando not in SEM_SESSAO:
+        trava = open(settings.sessions_dir / f"{settings.session_name}.lock", "w")  # noqa: SIM115
+        try:
+            fcntl.flock(trava, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            print(
+                "Outro comando já está usando a sessão do Telegram (ex.: 'importar' ou o monitor). "
+                "Espere ele terminar ou pare o monitor antes (docker compose stop).",
+                file=sys.stderr,
+            )
+            return 4
 
     # Comandos interativos/curtos só logam no console; o monitor também em arquivo.
     setup_logging(

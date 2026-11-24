@@ -6,6 +6,7 @@ import json
 import sqlite3
 from pathlib import Path
 
+from .historico import SCHEMA_HISTORICO
 from .ia import SCHEMA_IA
 from .settings import secure_file
 
@@ -85,6 +86,7 @@ def conectar(data_dir: Path) -> sqlite3.Connection:
     _migrar_importacao(conn)
     conn.execute(SCHEMA_IMPORTACAO)
     conn.executescript(SCHEMA_IA)
+    conn.executescript(SCHEMA_HISTORICO)
     for p in (path, path.with_name(path.name + "-wal"), path.with_name(path.name + "-shm")):
         secure_file(p)
     return conn

@@ -13,7 +13,7 @@ from .config import AppConfig, Produto
 from .grupos import Dialogo
 from .ia import Classificacao, hash_texto, ler_cache
 from .importador import progresso_esperado
-from .regras import Ocorrencia, analisar, normalizar, termo_regex
+from .regras import Ocorrencia, analisar, mesma_oferta, normalizar, termo_regex
 
 TZ = ZoneInfo("America/Sao_Paulo")
 JANELA_DEDUP = 24 * 3600
@@ -42,14 +42,7 @@ class Achado:
     outros_grupos: list[str] = field(default_factory=list)
 
     def mesma_oferta(self, b: "Achado") -> bool:
-        """Mesmo preço à vista; sem à vista, mesmo total parcelado.
-
-        (Uma repostagem às vezes traz o parcelamento e a outra não: continua a mesma oferta.)
-        """
-        x, y = self.oc, b.oc
-        if x.preco_avista is not None or y.preco_avista is not None:
-            return x.preco_avista == y.preco_avista
-        return x.preco_parcelado_total == y.preco_parcelado_total
+        return mesma_oferta(self.oc, b.oc)
 
 
 def _trecho(texto: str, produto: Produto) -> str:

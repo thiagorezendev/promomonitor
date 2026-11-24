@@ -271,6 +271,17 @@ def _avaliar(produto: Produto, precos: list[Preco]) -> Ocorrencia:
     return oc
 
 
+def mesma_oferta(a: Ocorrencia, b: Ocorrencia, tolerancia: float = 1.0) -> bool:
+    """Repostagem da mesma oferta: algum preço igual (diferença de centavos não conta).
+
+    Compara à vista e total parcelado cruzados: um grupo posta "R$ 3.229,76" e
+    outro "R$ 3.229,76 em 10x" para o mesmo anúncio.
+    """
+    pa = [v for v in (a.preco_avista, a.preco_parcelado_total) if v is not None]
+    pb = [v for v in (b.preco_avista, b.preco_parcelado_total) if v is not None]
+    return any(abs(x - y) <= tolerancia for x in pa for y in pb)
+
+
 def valores_riscados(trechos: list[str] | None) -> frozenset[float]:
     if not trechos:
         return frozenset()

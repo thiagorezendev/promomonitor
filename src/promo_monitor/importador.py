@@ -133,6 +133,7 @@ async def _ler(
     *,
     topico: int | None,  # None = grupo inteiro
     aceita=lambda t: True,
+    ao_ler=None,  # async (msg, dialogo): chamado para cada mensagem lida (usado pelo monitor)
 ) -> int:
     """Lê um fluxo (grupo inteiro ou um tópico), retomando do progresso salvo."""
     chave = (dialogo.peer_id, GRUPO_INTEIRO if topico is None else topico)
@@ -151,17 +152,19 @@ async def _ler(
             return client.iter_messages(entity, wait_time=PAUSA, **kw)
         return _iter_topico(client, entity, topico, **kw)
 
-    def guardar(m) -> None:
+    async def guardar(m) -> None:
         row = _linha(m, dialogo, topico)
         if row and (row[3] is None or aceita(row[3])):
             pend.append(row)
+            if ao_ler is not None:
+                await ao_ler(m, dialogo)
 
     # 1) mensagens novas desde a última leitura
     if max_id:
         novo_max = max_id
         async for m in mensagens(min_id=max_id):
             novo_max = max(novo_max, m.id)
-            guardar(m)
+            await guardar(m)
             if len(pend) >= LOTE:
                 novas += _salvar(conn, pend, chave)
         novas += _salvar(conn, pend, chave, max_id=novo_max)
@@ -177,7 +180,7 @@ async def _ler(
                 max_id = m.id
             min_id = m.id
             vistas += 1
-            guardar(m)
+            await guardar(m)
             if len(pend) >= LOTE:
                 novas += _salvar(conn, pend, chave, max_id=max_id, min_id=min_id)
             if vistas % 2000 == 0:
@@ -215,6 +218,7 @@ async def importar_chat(
     grupo: GrupoConfig,
     dialogo: Dialogo,
     dias: int,
+    ao_ler=None,
 ) -> int:
     with conn:
         conn.execute(
@@ -227,19 +231,19 @@ async def importar_chat(
     if _por_topico(grupo, dialogo):
         total = 0
         for t in grupo.topicos:
-            total += await _ler(client, conn, entity, dialogo, dias, topico=t)
+            total += await _ler(client, conn, entity, dialogo, dias, topico=t, ao_ler=ao_ler)
         return total
-    return await _ler(client, conn, entity, dialogo, dias, topico=None, aceita=_Filtro(grupo.topicos))
+    return await _ler(client, conn, entity, dialogo, dias, topico=None, aceita=_Filtro(grupo.topicos), ao_ler=ao_ler)
 
 
-async def importar(client: TelegramClient, conn: sqlite3.Connection, grupos, dias: int) -> None:
+async def importar(client: TelegramClient, conn: sqlite3.Connection, grupos, dias: int, ao_ler_novo=None) -> None:
     client.flood_sleep_threshold = 15 * 60  # Telethon dorme sozinho até 15 min
     total = 0
     for i, (grupo, dialogo) in enumerate(grupos, 1):
         log.info("[%d/%d] %s", i, len(grupos), dialogo.titulo)
         while True:
             try:
-                n = await importar_chat(client, conn, grupo, dialogo, dias)
+                n = await importar_chat(client, conn, grupo, dialogo, dias, ao_ler_novo)
                 break
             except errors.FloodWaitError as e:
                 log.warning("Telegram pediu para esperar %d s (FloodWait). Aguardando...", e.seconds)
