@@ -358,6 +358,19 @@ async def cmd_testar_ia(settings: Settings, args) -> int:
     return 0
 
 
+# -------------------------------------------------------------------- backup
+async def cmd_backup(settings: Settings, _args) -> int:
+    from .backup import existentes, fazer_backup
+
+    if not (settings.data_dir / "promo.db").exists():
+        print("Ainda não há banco (data/promo.db) para copiar.")
+        return 1
+    destino = await asyncio.to_thread(fazer_backup, settings.data_dir)
+    print(f"Backup salvo em data/backups/{destino.name}.")
+    print("Backups guardados: " + ", ".join(f.name for f in existentes(settings.data_dir)))
+    return 0
+
+
 # -------------------------------------------------------------------- logout
 async def cmd_logout(settings: Settings, _args) -> int:
     try:
@@ -422,7 +435,7 @@ async def cmd_monitor(settings: Settings, _args) -> int:
         except BotErro as e:
             log.error("Não consegui mandar mensagem pelo bot (%s). Você já abriu o bot e tocou em Iniciar?", e)
             return 2
-        await Monitor(client, conn, cfg, ok, bot, settings.openrouter_api_key).rodar()
+        await Monitor(client, conn, cfg, ok, bot, settings.openrouter_api_key, settings.data_dir).rodar()
     finally:
         await client.disconnect()
         conn.close()
@@ -475,6 +488,7 @@ COMANDOS = {
     "relatorio": (cmd_relatorio, "relatório de validação: o que teria sido encontrado no histórico"),
     "classificar": (cmd_classificar, "IA: classifica o histórico em lotes (usa a cota diária grátis)"),
     "testar-ia": (cmd_testar_ia, "IA: compara modelos com o mesmo lote de mensagens reais"),
+    "backup": (cmd_backup, "copia o banco agora para data/backups (o monitor já faz 1x por dia)"),
     "logout": (cmd_logout, "encerra a sessão no Telegram e apaga o arquivo de sessão"),
     "monitor": (cmd_monitor, "monitor em tempo real: alerta pelo bot (use com docker compose up -d)"),
     "testar-bot": (cmd_testar_bot, "manda pelo bot um alerta de exemplo, com uma oferta do histórico"),
@@ -482,7 +496,7 @@ COMANDOS = {
 
 
 # Comandos que não usam a sessão do Telegram (rodam com o monitor ligado).
-SEM_SESSAO = {"relatorio", "classificar", "testar-ia"}
+SEM_SESSAO = {"relatorio", "classificar", "testar-ia", "backup"}
 
 
 def build_parser() -> argparse.ArgumentParser:

@@ -117,8 +117,9 @@ async def enviar_alerta(bot: Bot, client, produto, oc, dialogo, msg, menor_avist
 # ------------------------------------------------------------------- monitor
 class Monitor:
     def __init__(self, client, conn: sqlite3.Connection, cfg: AppConfig, grupos: list, bot: Bot,
-                 chave_ia: str = ""):
+                 chave_ia: str = "", data_dir=None):
         self.client, self.conn, self.cfg, self.bot = client, conn, cfg, bot
+        self.data_dir = data_dir
         self.chave_ia = chave_ia
         self.ia_ligada = bool(cfg.ia.habilitada and chave_ia and cfg.ia.modelos)
         self.cota = Cota(conn, cfg.ia)
@@ -259,6 +260,25 @@ class Monitor:
             for k in self.stats:
                 self.stats[k] = 0
 
+    async def backup_diario(self) -> None:
+        """Uma cópia do banco por dia (a partir das 4h), mantendo as últimas 7."""
+        from .backup import fazer_backup, precisa_hoje
+
+        falhou_hoje = None
+        while True:
+            hoje = datetime.now(TZ).date()
+            if precisa_hoje(self.data_dir) and falhou_hoje != hoje:
+                try:
+                    await asyncio.to_thread(fazer_backup, self.data_dir)
+                except Exception as e:  # noqa: BLE001 — backup nunca derruba o monitor
+                    falhou_hoje = hoje
+                    log.exception("Backup diário falhou.")
+                    try:
+                        await self.bot.texto(f"⚠ O backup diário do banco falhou: {type(e).__name__}. Veja o log.")
+                    except BotErro:
+                        pass
+            await asyncio.sleep(600)
+
     async def rodar(self) -> None:
         @self.client.on(events.NewMessage(chats=list(self.por_chat)))
         async def _nova(ev):
@@ -268,6 +288,8 @@ class Monitor:
                 log.exception("Erro ao processar mensagem %s/%s", ev.chat_id, ev.message.id)
 
         tarefas = [asyncio.create_task(self.relatorio_periodico())]
+        if self.data_dir is not None:
+            tarefas.append(asyncio.create_task(self.backup_diario()))
         try:
             await self.recuperar()
         except Exception:  # noqa: BLE001
