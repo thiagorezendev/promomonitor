@@ -282,18 +282,27 @@ def classificar(
     *,
     timeout: float = 120,
     historico: bool = True,
+    prazo: float | None = None,
 ) -> tuple[str, dict[int, Classificacao]]:
     """Uma requisição por modelo, na ordem, até um responder com JSON válido.
 
-    Retorna (modelo, {id: Classificacao}). Levanta IAErro se nenhum responder.
+    ``prazo``: tempo total (s) para todas as tentativas — usado no tempo real,
+    onde a promoção não pode esperar. Retorna (modelo, {id: Classificacao}).
+    Levanta IAErro se nenhum responder a tempo.
     """
     if not chave:
         raise IAErro("OPENROUTER_API_KEY vazio")
+    fim = time.monotonic() + prazo if prazo else None
     ultimo: Exception | None = None
     for modelo in modelos:
         livre = cota.livre_historico() if historico else cota.livre_total()
         if livre <= 0:
-            raise CotaEsgotada("cota diária reservada atingida")
+            raise CotaEsgotada("cota diária esgotada" if not historico else "cota diária reservada atingida")
+        if fim is not None:
+            restante = fim - time.monotonic()
+            if restante < 3:
+                raise IAErro(f"sem tempo ({ultimo})" if ultimo else "sem tempo")
+            timeout = min(timeout, restante)
         corpo = {
             "model": modelo,
             "messages": [
@@ -325,7 +334,8 @@ def classificar(
         except (IAErro, KeyError, IndexError, TypeError, AttributeError) as e:
             log.warning("IA %s falhou (%s); tentando o próximo modelo.", modelo, e)
             ultimo = e
-            time.sleep(PAUSA_ENTRE)
+            if fim is None:
+                time.sleep(PAUSA_ENTRE)
             continue
         log.info("IA %s: %d/%d itens válidos em %.0fs.", modelo, len(res), len(textos), time.monotonic() - t0)
         return modelo, res
@@ -351,6 +361,16 @@ def ler_cache(conn: sqlite3.Connection, produto: Produto) -> dict[str, tuple[str
         except (TypeError, ValueError, json.JSONDecodeError):
             continue
     return out
+
+
+def ler_cache_um(conn: sqlite3.Connection, produto: Produto, texto_hash: str) -> Classificacao | None:
+    r = conn.execute(
+        "SELECT resultado FROM ia_cache WHERE produto_sig = ? AND texto_hash = ?", (assinatura(produto), texto_hash)
+    ).fetchone()
+    try:
+        return Classificacao.de_json(r[0]) if r else None
+    except (TypeError, ValueError, json.JSONDecodeError):
+        return None
 
 
 def gravar_cache(conn, produto: Produto, modelo: str, itens: dict[str, Classificacao]) -> None:

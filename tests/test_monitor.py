@@ -193,3 +193,84 @@ class TestBot(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestMonitorIA(unittest.TestCase):
+    """Etapa 4: IA só nos casos duvidosos; falha da IA nunca impede o alerta."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.conn = conectar(Path(self.tmp.name))
+        base = {
+            "grupos": [CANAL.peer_id],
+            "notificacao": {"chat_id": 42},
+            "ia": {"habilitada": True, "modelos": ["m:free"]},
+            "produtos": [{"nome": "Galaxy S25 (base)", "incluir": ["s25"], "excluir": ["ultra", "fe"],
+                          "preco_max": 3500, "preco_min": 1500}],
+        }
+        self.cfg = parse_config(base)
+        self.conn.execute("INSERT INTO chats VALUES (?,?,?,?)", (CANAL.peer_id, CANAL.titulo, CANAL.username, 0))
+        self.conn.commit()
+        self.bot = FakeBot()
+        self.mon = Monitor(None, self.conn, self.cfg, [(self.cfg.grupos[0], CANAL)], self.bot, "chave")
+        self.chamadas = []
+
+    def tearDown(self):
+        self.conn.close()
+        self.tmp.cleanup()
+
+    def _ia(self, resultado):
+        def falso(_k, _m, _p, textos, _cota, **kw):
+            self.chamadas.append((textos[1], kw))
+            if isinstance(resultado, Exception):
+                raise resultado
+            return "m:free", {1: resultado}
+        return mock.patch("promo_monitor.monitor.classificar", falso)
+
+    def proc(self, id, texto):
+        asyncio.run(self.mon.processar(CANAL.peer_id, msg(id, texto)))
+
+    def test_certeza_alta_nao_usa_ia(self):
+        with self._ia(AssertionError("não devia chamar")):
+            self.proc(1, "Galaxy S25 256GB R$ 3.299 no pix")
+        self.assertEqual(len(self.bot.enviados), 1)
+        self.assertNotIn("IA", self.bot.enviados[0][0])
+
+    def test_duvidosa_confirmada_usa_preco_da_ia(self):
+        from promo_monitor.ia import Classificacao
+
+        with self._ia(Classificacao(True, 3100.0, None, None, None, None, "S25 base, com cupom")):
+            self.proc(1, "Galaxy S25 256GB por 3.299 (com cupom fica menos)")  # preço sem R$ → dúvida
+        self.assertEqual(len(self.chamadas), 1)
+        self.assertTrue(self.chamadas[0][1]["prazo"] <= 15 and not self.chamadas[0][1]["historico"])
+        html = self.bot.enviados[0][0]
+        self.assertIn("R$ 3.100,00", html)
+        self.assertIn("🤖 Confirmado pela IA: S25 base, com cupom", html)
+        # repostagem igual: cache, sem nova consulta e sem novo alerta
+        with self._ia(AssertionError("não devia chamar")):
+            self.proc(2, "Galaxy S25 256GB por 3.299 (com cupom fica menos)")
+        self.assertEqual(len(self.bot.enviados), 1)
+
+    def test_ia_descarta(self):
+        from promo_monitor.ia import Classificacao
+
+        with self._ia(Classificacao(False, None, None, None, None, None, "é o S25 FE")):
+            self.proc(1, "PRECINHO NO S25!! 3.199")
+        self.assertEqual(self.bot.enviados, [])
+
+    def test_falha_da_ia_alerta_pelas_regras(self):
+        from promo_monitor.ia import CotaEsgotada, IAErro
+
+        with self._ia(IAErro("timeout")):
+            self.proc(1, "Galaxy S25 256GB por 3.299")
+        with self._ia(CotaEsgotada("x")):
+            self.proc(2, "Galaxy S25 128GB por 3.111")
+        self.assertEqual(len(self.bot.enviados), 2)
+        self.assertIn("IA indisponível (não respondeu a tempo)", self.bot.enviados[0][0])
+        self.assertIn("IA indisponível (cota do dia esgotada)", self.bot.enviados[1][0])
+
+    def test_ia_desligada(self):
+        self.mon.ia_ligada = False
+        with self._ia(AssertionError("não devia chamar")):
+            self.proc(1, "Galaxy S25 256GB por 3.299")
+        self.assertIn("⚠ Não confirmado", self.bot.enviados[0][0])

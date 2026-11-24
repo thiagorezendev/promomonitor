@@ -406,15 +406,23 @@ async def cmd_monitor(settings: Settings, _args) -> int:
             log.warning("%d grupo(s) da config com problema (veja 'verificar'); seguindo com os demais.", problemas)
         await asyncio.to_thread(reconstruir_se_preciso, conn, cfg, ok)
         log.info("Bot @%s pronto; alertas vão para o chat_id configurado.", nome_bot)
+        ia_txt = "IA: desligada (alerta só pelas regras)"
+        if cfg.ia.habilitada and settings.openrouter_api_key and cfg.ia.modelos:
+            from .ia import Cota, uso_remoto
+
+            cota = Cota(conn, cfg.ia)
+            cota.ajustar(await asyncio.to_thread(uso_remoto, settings.openrouter_api_key))
+            ia_txt = f"IA: ligada para ofertas duvidosas ({cota.livre_total()} consultas livres hoje)"
+        log.info(ia_txt)
         try:
             await bot.texto(
                 f"✅ Monitor ligado: {len(ok)} grupos · produtos: "
-                + ", ".join(p.nome for p in cfg.produtos)
+                + ", ".join(p.nome for p in cfg.produtos) + f"\n{ia_txt}"
             )
         except BotErro as e:
             log.error("Não consegui mandar mensagem pelo bot (%s). Você já abriu o bot e tocou em Iniciar?", e)
             return 2
-        await Monitor(client, conn, cfg, ok, bot).rodar()
+        await Monitor(client, conn, cfg, ok, bot, settings.openrouter_api_key).rodar()
     finally:
         await client.disconnect()
         conn.close()

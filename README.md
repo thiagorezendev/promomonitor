@@ -4,8 +4,8 @@ Monitora grupos/canais de promoção do Telegram **em que você já participa** 
 seu, quando aparece um produto da sua lista dentro do preço. Guarda histórico para responder
 "qual foi o menor preço nos últimos 90 dias".
 
-> **Status:** em desenvolvimento — etapa 3 (alertas em tempo real pelo bot, só com regras).
-> A IA no tempo real chega na etapa 4; hoje ela é usada no relatório do histórico.
+> **Status:** em desenvolvimento — etapa 4 (alertas em tempo real pelo bot, com IA opcional nas
+> ofertas duvidosas). Falta a etapa 5: backup diário e publicação.
 
 **Somente leitura.** O app usa a sua conta só para *ler* os grupos listados na config. Ele nunca
 envia, encaminha, reage, marca como lido, entra ou sai de grupos — isso é garantido por uma trava
@@ -86,6 +86,13 @@ acessório?) e corrige o preço final (cupom, PIX, parcelamento). Usa modelos `:
 4. `docker compose run --rm app classificar` classifica o histórico em lotes de 20; repostagens
    iguais são enviadas uma vez só e o resultado fica guardado. Se a cota do dia acabar, rode de
    novo no dia seguinte. Depois, `relatorio` mostra o que a IA confirmou, corrigiu ou descartou.
+
+**No tempo real, a IA nunca atrasa uma oferta clara:** se as regras não têm dúvida (produto,
+variante e preço claros, dentro do limite), o alerta sai na hora, sem IA. Só a oferta duvidosa
+(ex.: cita outras variantes, preço sem "R$", parcelamento ambíguo) vai para a IA, uma mensagem por
+vez, com prazo de 12 s. Se a IA confirmar, o alerta usa o preço dela (🤖); se disser que não é o
+produto, não alerta; se falhar, demorar ou a cota acabar, o alerta sai pelas regras marcado
+"⚠ Não confirmado". Repostagens do mesmo texto reaproveitam a resposta, sem nova consulta.
 
 Do limite diário, `ia.reserva_tempo_real` (padrão 20) fica guardado para os alertas em tempo
 real. Só o texto público da promoção vai para a IA (sem nome de grupo nem dados da conta); modelos
