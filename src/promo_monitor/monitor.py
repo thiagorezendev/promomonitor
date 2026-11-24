@@ -1,7 +1,7 @@
 """Monitor em tempo real: lê as mensagens novas dos grupos da config e alerta pelo bot.
 
 Fluxo de cada mensagem: guarda no histórico → regras → (dentro do limite e não
-repetida nas últimas 24h) → alerta com o conteúdo original, a foto e o botão
+repetida na última hora, configurável) → alerta com o conteúdo original, a foto e o botão
 "Abrir no grupo". Ao ligar, recupera o que chegou enquanto estava desligado
 (importador incremental) e alerta o que for recente.
 """
@@ -119,7 +119,8 @@ class Monitor:
     def __init__(self, client, conn: sqlite3.Connection, cfg: AppConfig, grupos: list, bot: Bot,
                  chave_ia: str = "", data_dir=None, ouvir_comandos: bool = False):
         self.client, self.conn, self.cfg, self.bot = client, conn, cfg, bot
-        self.cfg_base = cfg  # config.yaml puro; produtos do bot vão por cima (produtos_bot.efetivos)
+        self.cfg_base = cfg
+        self.janela = cfg.notificacao.repetir_apos_minutos * 60  # config.yaml puro; produtos do bot vão por cima (produtos_bot.efetivos)
         self.data_dir = data_dir
         self.ouvir_comandos = ouvir_comandos
         self.chave_ia = chave_ia
@@ -173,7 +174,7 @@ class Monitor:
             ).fetchone():
                 continue
             # repetida pelas regras: nem gasta IA
-            if ja_alertado(self.conn, p.nome, oc, th):
+            if ja_alertado(self.conn, p.nome, oc, th, janela=self.janela):
                 registrar(self.conn, chat_id, msg.id, ts, oc)
                 self._repetida(p, oc, d)
                 continue
@@ -185,7 +186,7 @@ class Monitor:
 
     def _repetida(self, p: Produto, oc: Ocorrencia, d: Dialogo) -> None:
         self.stats["repetidos"] += 1
-        log.info("Repetida (24h), sem alerta: %s %s em %s", p.nome,
+        log.info("Repetida (já alertada há menos de %d min), sem alerta: %s %s em %s", self.janela // 60, p.nome,
                  brl(oc.preco_avista or oc.preco_parcelado_total), d.titulo)
 
     async def _decidir_e_alertar(self, p: Produto, oc: Ocorrencia, d: Dialogo, msg, chat_id, ts, th) -> None:
@@ -207,7 +208,7 @@ class Monitor:
             log.info("IA corrigiu o preço para acima do limite: %s %s em %s", p.nome,
                      brl(oc.preco_avista or oc.preco_parcelado_total), d.titulo)
             return
-        if ia.get("ia_ok") is not None and ja_alertado(self.conn, p.nome, oc, th):
+        if ia.get("ia_ok") is not None and ja_alertado(self.conn, p.nome, oc, th, janela=self.janela):
             self._repetida(p, oc, d)
             return
         m_av, m_pa = menores(self.conn, p.nome, sem=(chat_id, msg.id))

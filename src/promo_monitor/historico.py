@@ -55,7 +55,7 @@ CREATE TABLE IF NOT EXISTS meta (
 );
 """
 
-JANELA_DEDUP = 24 * 3600
+JANELA_DEDUP = 3600  # padrão; o monitor usa notificacao.repetir_apos_minutos
 
 
 def assinatura_regras(cfg: AppConfig) -> str:
@@ -145,12 +145,13 @@ def menores(conn: sqlite3.Connection, produto: str, dias: int = 90, *, sem: tupl
     return avista, parc
 
 
-def ja_alertado(conn: sqlite3.Connection, produto: str, oc: Ocorrencia, texto_hash: str, agora: int | None = None) -> bool:
-    """Mesma oferta nas últimas 24h: mesmo texto ou algum preço igual (``regras.mesma_oferta``)."""
+def ja_alertado(conn: sqlite3.Connection, produto: str, oc: Ocorrencia, texto_hash: str, agora: int | None = None,
+                janela: int = JANELA_DEDUP) -> bool:
+    """Mesma oferta já alertada dentro da ``janela`` (s): mesmo texto ou algum preço igual (``regras.mesma_oferta``)."""
     agora = agora or int(time.time())
     for r in conn.execute(
         "SELECT preco_avista, parcelado_total, texto_hash FROM alertas WHERE produto = ? AND enviado_em >= ?",
-        (produto, agora - JANELA_DEDUP),
+        (produto, agora - janela),
     ):
         if r["texto_hash"] == texto_hash:
             return True

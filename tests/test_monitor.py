@@ -88,6 +88,12 @@ class TestMonitor(unittest.TestCase):
         # mesmo valor como parcelado em outro grupo, ou centavos de diferença: mesma oferta
         self.run_(self.mon.processar(CANAL.peer_id, msg(4, "Galaxy S25 R$ 3.299,50 em 10x sem juros")))
         self.assertEqual(len(self.bot.enviados), 1)
+        # a mesma oferta reaparecendo depois da janela (1 h): alerta de novo
+        self.conn.execute("UPDATE alertas SET enviado_em = enviado_em - 2 * 3600")
+        self.conn.commit()
+        self.run_(self.mon.processar(CANAL.peer_id, msg(5, "🔥 S25 256GB por R$ 3.299 no PIX!")))
+        self.assertEqual(len(self.bot.enviados), 2)
+        self.bot.enviados.pop()
         # preço diferente: alerta, e o cabeçalho compara com o menor anterior
         self.run_(self.mon.processar(CANAL.peer_id, msg(3, "Galaxy S25 R$ 3.199 no pix")))
         self.assertEqual(len(self.bot.enviados), 2)

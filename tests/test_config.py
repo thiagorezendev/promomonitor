@@ -17,6 +17,7 @@ class TestConfig(unittest.TestCase):
         self.assertEqual(cfg.produtos[0].preco_max, 3500)
         self.assertEqual(cfg.produtos[0].preco_max_parcelado, 3900)
         self.assertIn(-1001234567890, [g.ref for g in cfg.grupos])
+        self.assertEqual(cfg.notificacao.repetir_apos_minutos, 60)
 
     def test_topicos(self):
         cfg = parse_config({"grupos": ["@a_grupo", {"grupo": -100123, "topicos": [245, 1, 1]}]})

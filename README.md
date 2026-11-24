@@ -35,7 +35,8 @@ grupos do Telegram ──(sua conta, só leitura)──▶ monitor ──▶ reg
    vista e parcelado.
 3. Oferta clara e dentro do limite → **alerta na hora**. Oferta duvidosa → a IA confirma em até
    12 s; se ela falhar, o alerta sai pelas regras, marcado "não confirmado".
-4. A mesma oferta repostada em vários grupos gera **um** alerta só.
+4. A mesma oferta repostada em vários grupos gera **um** alerta só. Se ela voltar a aparecer
+   depois de 1 hora (ajustável em `notificacao.repetir_apos_minutos`), você é avisado de novo.
 
 ## Requisitos
 

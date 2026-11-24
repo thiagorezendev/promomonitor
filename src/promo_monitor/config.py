@@ -37,6 +37,7 @@ class GrupoConfig:
 class Notificacao:
     destino: str = "bot"
     chat_id: int | None = None
+    repetir_apos_minutos: int = 60  # mesma oferta só alerta de novo depois disso
 
 
 @dataclass(frozen=True)
@@ -170,7 +171,11 @@ def parse_config(data: Any) -> AppConfig:
     chat_id = n.get("chat_id")
     if chat_id is not None and (isinstance(chat_id, bool) or not isinstance(chat_id, int)):
         raise ConfigError("notificacao.chat_id: deve ser o seu ID numérico de usuário.")
-    notificacao = Notificacao(destino=destino, chat_id=chat_id)
+    notificacao = Notificacao(
+        destino=destino,
+        chat_id=chat_id,
+        repetir_apos_minutos=_int(n.get("repetir_apos_minutos"), "notificacao.repetir_apos_minutos", 60, 1),
+    )
 
     ia_raw = _mapping(data.get("ia"), "ia")
     habilitada = ia_raw.get("habilitada", False)
