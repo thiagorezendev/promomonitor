@@ -27,6 +27,11 @@ produtos:
     preco_max: 3500
     preco_max_parcelado: 3900  # opcional: total parcelado sem juros
     preco_min: 1500            # abaixo disso é acessório/erro
+  - nome: "IdeaPad Slim 3 Ryzen 7 16GB"
+    incluir: ["slim 3"]
+    exigir: ["7735hs ou 8840hs", "16gb"]   # TAMBÉM precisa aparecer (vírgula = e; "ou" = alternativas)
+    preco_max: 10000                       # sem limite de verdade: avisa qualquer promoção
+    preco_min: 1500
   - nome: "Galaxy S25 Ultra"
     incluir: ["s25 ultra", "s25u"]
     preco_max: 5500

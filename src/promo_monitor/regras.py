@@ -304,6 +304,10 @@ def analisar(
         limpas, sujas, variante = _ocorrencias_produto(linhas, produto, exclusoes_globais)
         if not limpas:
             continue
+        if produto.exigir:
+            inteiro = "\n".join(linhas)
+            if not all(any(termo_regex(t).search(inteiro) for t in grupo) for grupo in produto.exigir):
+                continue
         if precos is None:
             precos = extrair_precos(linhas, valores_riscados(riscados))
         # preços na(s) linha(s) do produto; se não houver, no resto da mensagem

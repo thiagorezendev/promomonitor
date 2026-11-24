@@ -99,6 +99,9 @@ exclusoes_globais: ["capa", "capinha", "pelicula", "película", "case", "carrega
 - `incluir`/`excluir` ignoram maiúsculas, acentos e espaços ("S 25", "s-25" e "S25" são iguais;
   "S25+" vale como "s25 plus"). Uma variante é reconhecida quando aparece logo depois do termo
   ("S25 Ultra", "S25 5G FE").
+- `exigir` (opcional) lista o que **também** precisa aparecer no anúncio: cada item é obrigatório
+  e `ou` separa alternativas. Ex.: `exigir: ["7735hs ou 8840hs", "16gb"]` com `incluir: ["slim 3"]`
+  só aceita Slim 3 com um desses processadores **e** 16 GB.
 - `preco_min` é a faixa de sanidade: evita que o preço de uma capinha ou o valor de uma parcela
   seja lido como o preço do aparelho.
 - Na dúvida, o app prefere **avisar a mais** do que deixar passar uma promoção.
@@ -149,7 +152,7 @@ pessoa é ignorada sem resposta):
 ```
 /novo Galaxy S25 Ultra
 incluir: s25 ultra, s25u
-excluir: capa
+excluir: edge, fe
 max: 5500
 parcelado: 5800
 min: 3000

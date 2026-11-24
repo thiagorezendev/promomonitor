@@ -60,7 +60,7 @@ JANELA_DEDUP = 24 * 3600
 
 def assinatura_regras(cfg: AppConfig) -> str:
     base = json.dumps(
-        [REGRAS_VERSAO, [(p.nome, p.incluir, p.excluir, p.preco_min) for p in cfg.produtos], cfg.exclusoes_globais],
+        [REGRAS_VERSAO, [(p.nome, p.incluir, p.excluir, p.preco_min, p.exigir) for p in cfg.produtos], cfg.exclusoes_globais],
         ensure_ascii=False, default=list,
     )
     return hashlib.sha256(base.encode()).hexdigest()[:16]

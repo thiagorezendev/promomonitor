@@ -157,6 +157,19 @@ class TestPrecos(unittest.TestCase):
         self.assertIsNone(o.preco_avista)
         self.assertEqual((o.parcelas, o.preco_parcelado_total), (12, 3748.50))
 
+    def test_exigir(self):
+        from promo_monitor.config import parse_produto
+
+        p = parse_produto({"nome": "Slim 3", "incluir": ["slim 3"], "exigir": ["7735hs ou 8840hs", "16gb"],
+                           "preco_max": 10000, "preco_min": 1500})
+        self.assertEqual(p.exigir, (("7735hs", "8840hs"), ("16gb",)))
+        ok = "Notebook Lenovo IdeaPad Slim 3 Ryzen 7-7735HS 16 GB 512GB\nR$ 3.499 no pix"
+        self.assertEqual(len(analisar(ok, [p])), 1)
+        self.assertEqual(len(analisar(ok.replace("7735HS", "8840HS"), [p])), 1)
+        self.assertEqual(analisar(ok.replace("16 GB", "8GB"), [p]), [])          # falta 16gb
+        self.assertEqual(analisar(ok.replace("7735HS", "5500U"), [p]), [])       # outro processador
+        self.assertEqual(analisar("Acer Aspire Ryzen 7 7735HS 16GB R$ 3.000", [p]), [])  # não é Slim 3
+
 
 if __name__ == "__main__":
     unittest.main()

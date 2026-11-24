@@ -40,6 +40,7 @@ def chave(nome: str) -> str:
 def _para_dict(p: Produto) -> dict:
     return {
         "nome": p.nome, "incluir": list(p.incluir), "excluir": list(p.excluir),
+        "exigir": [" | ".join(g) for g in p.exigir],
         "preco_max": p.preco_max, "preco_max_parcelado": p.preco_max_parcelado, "preco_min": p.preco_min,
     }
 
@@ -101,6 +102,7 @@ def _termos(txt: str) -> list[str]:
 CAMPOS = {
     "incluir": "incluir", "termos": "incluir",
     "excluir": "excluir", "variantes": "excluir",
+    "exigir": "exigir", "precisa": "exigir", "precisa ter": "exigir",
     "max": "preco_max", "avista": "preco_max", "a vista": "preco_max", "preco": "preco_max",
     "parcelado": "preco_max_parcelado",
     "min": "preco_min", "minimo": "preco_min",
@@ -119,8 +121,8 @@ def parse_novo(texto: str, existentes: tuple[Produto, ...]) -> tuple[Produto, li
         campo, valor = ln.split(":", 1)
         k = CAMPOS.get(chave(campo))
         if k is None:
-            raise ErroComando(f"Campo desconhecido: {campo.strip()[:30]}. Use incluir, excluir, max, parcelado ou min.")
-        if k in ("incluir", "excluir"):
+            raise ErroComando(f"Campo desconhecido: {campo.strip()[:30]}. Use incluir, excluir, exigir, max, parcelado ou min.")
+        if k in ("incluir", "excluir", "exigir"):
             dados[k] = _termos(valor)
         elif valor.strip():
             dados[k] = numero(valor)
@@ -196,6 +198,8 @@ min: 3000
 
 • incluir: termos que identificam o produto (sem acento/maiúscula)
 • excluir: variantes que NÃO servem (ex.: plus, ultra, fe)
+• exigir: o que TAMBÉM precisa aparecer no anúncio. Vírgula = "e"; "ou" = alternativas.
+  Ex.: exigir: 7735hs ou 8840hs, 16gb
 • max: limite à vista (PIX/boleto) · parcelado: limite do total parcelado
 • min: abaixo disso é acessório/erro (padrão: metade do limite)
 

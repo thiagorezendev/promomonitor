@@ -30,6 +30,8 @@ def _descrever(p, fonte: str) -> str:
     if p.preco_max_parcelado is not None:
         limites.append(f"parcelado ≤ {brl(p.preco_max_parcelado)}")
     fora = f"\n  fora: {', '.join(p.excluir)}" if p.excluir else ""
+    if p.exigir:
+        fora += "\n  exige: " + " e ".join("(" + " ou ".join(g) + ")" if len(g) > 1 else g[0] for g in p.exigir)
     return (f"• {p.nome}  [{fonte}]\n  termos: {', '.join(p.incluir)}{fora}\n"
             f"  {' · '.join(limites)} · mín. {brl(p.preco_min)}")
 

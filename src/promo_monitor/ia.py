@@ -176,7 +176,11 @@ def _prompt(produto: Produto, textos: dict[int, str]) -> str:
     anuncios = json.dumps(
         [{"id": i, "texto": t[:MAX_CHARS]} for i, t in textos.items()], ensure_ascii=False
     )
-    return f"""Produto procurado: "{produto.nome}" (termos: {", ".join(produto.incluir)}).
+    exige = ""
+    if produto.exigir:
+        exige = "\nO anúncio precisa ter TODAS estas características: " + "; ".join(
+            " ou ".join(g) for g in produto.exigir) + "."
+    return f"""Produto procurado: "{produto.nome}" (termos: {", ".join(produto.incluir)}).{exige}
 NÃO é o produto: as variantes/modelos {variantes}; acessórios (capa, película, carregador etc.);
 outro aparelho. Se o anúncio tem vários produtos, avalie só o procurado.
 
@@ -344,7 +348,10 @@ def classificar(
 
 # ----------------------------------------------------------------------- cache
 def assinatura(produto: Produto) -> str:
-    base = json.dumps([produto.nome, sorted(produto.incluir), sorted(produto.excluir)], ensure_ascii=False)
+    partes = [produto.nome, sorted(produto.incluir), sorted(produto.excluir)]
+    if produto.exigir:  # só entra quando existe: não invalida o cache dos produtos antigos
+        partes.append([list(g) for g in produto.exigir])
+    base = json.dumps(partes, ensure_ascii=False)
     return hashlib.sha256(base.encode()).hexdigest()[:16]
 
 

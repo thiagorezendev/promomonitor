@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -19,6 +20,9 @@ class Produto:
     preco_max: float | None = None
     preco_max_parcelado: float | None = None
     preco_min: float = 0.0
+    # Condições extras (E): cada grupo é uma lista de alternativas (OU); todas precisam aparecer.
+    # Ex.: (("7735hs", "8840hs"), ("16gb",)) = (7735hs OU 8840hs) E 16gb
+    exigir: tuple[tuple[str, ...], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -134,10 +138,16 @@ def parse_produto(p: Any, where: str = "produto") -> Produto:
     for limite_nome, valor in (("preco_max", preco_max), ("preco_max_parcelado", preco_max_parc)):
         if valor is not None and valor < preco_min:
             raise ConfigError(f"{where}: {limite_nome} menor que preco_min.")
+    exigir = []
+    for grupo in _str_list(p.get("exigir"), f"{where}.exigir"):
+        alternativas = tuple(a.strip() for a in re.split(r"\s*\|\s*|\s+ou\s+", grupo) if a.strip())
+        if alternativas:
+            exigir.append(alternativas)
     return Produto(
         nome=nome.strip(),
         incluir=incluir,
         excluir=_str_list(p.get("excluir"), f"{where}.excluir"),
+        exigir=tuple(exigir),
         preco_max=preco_max,
         preco_max_parcelado=preco_max_parc,
         preco_min=preco_min,

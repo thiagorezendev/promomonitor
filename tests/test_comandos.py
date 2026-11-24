@@ -109,6 +109,13 @@ class TestComandos(unittest.TestCase):
         self.assertEqual([p.nome for p in efetivos(self.conn, self.cfg).produtos], ["Galaxy S25 Ultra"])
         self.assertIn("[bot]", self.t("/produtos"))
 
+    def test_novo_com_exigir(self):
+        r = self.t("/novo IdeaPad Slim 3 Ryzen 7 16GB\nincluir: slim 3\nexigir: 7735hs ou 8840hs, 16gb\nmax: 10000\nmin: 1500")
+        self.assertIn("exige: (7735hs ou 8840hs) e 16gb", r)
+        p = self.mon.produtos["IdeaPad Slim 3 Ryzen 7 16GB"]
+        self.assertEqual(p.exigir, (("7735hs", "8840hs"), ("16gb",)))
+        self.assertEqual(efetivos(self.conn, self.cfg).produtos[-1].exigir, p.exigir)  # persistiu igual
+
     def test_erros(self):
         self.assertIn("❌", self.t("/novo Produto X\nmax: abc"))
         self.assertIn("❌", self.t("/novo Produto X\ncor: azul\nmax: 100"))
