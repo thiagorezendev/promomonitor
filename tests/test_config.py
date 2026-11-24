@@ -12,7 +12,8 @@ EXEMPLO = Path(__file__).resolve().parent.parent / "config.example.yaml"
 class TestConfig(unittest.TestCase):
     def test_exemplo_valido(self):
         cfg = parse_config(yaml.safe_load(EXEMPLO.read_text(encoding="utf-8")))
-        self.assertEqual(len(cfg.produtos), 2)
+        self.assertEqual(len(cfg.produtos), 3)
+        self.assertEqual(cfg.produtos[1].exigir, (("7735hs", "8840hs"), ("16gb",)))
         self.assertEqual(cfg.produtos[0].preco_max, 3500)
         self.assertEqual(cfg.produtos[0].preco_max_parcelado, 3900)
         self.assertIn(-1001234567890, [g.ref for g in cfg.grupos])
