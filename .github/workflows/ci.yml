@@ -8,7 +8,7 @@ jobs:
   segredos:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with: { fetch-depth: 0 }
       # gitleaks direto (versão fixa), varrendo o histórico inteiro. Não usa a
       # gitleaks-action: ela precisa de permissão extra na API para pull requests.
@@ -19,7 +19,7 @@ jobs:
   testes:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Build da imagem
         run: docker build -t promo-monitor:ci .
       - name: Testes
