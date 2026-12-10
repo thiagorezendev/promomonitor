@@ -1,5 +1,8 @@
 # promo-monitor
 
+[![CI](https://github.com/thiagorezendev/promomonitor/actions/workflows/ci.yml/badge.svg)](https://github.com/thiagorezendev/promomonitor/actions/workflows/ci.yml)
+[![Licença: MIT](https://img.shields.io/badge/licen%C3%A7a-MIT-blue.svg)](LICENSE)
+
 Monitora grupos e canais de promoção do Telegram **em que você já participa** e avisa, por um bot
 seu, quando aparece um produto da sua lista dentro do preço que você quer pagar.
 
@@ -19,7 +22,21 @@ os alertas é um bot seu, só para você.
 > ⚠️ **Aviso de uso.** Use com a sua própria conta, nos grupos em que você já está, e só para
 > receber alertas. Não use para spam nem para coletar dados de outras pessoas. Grupos de promoção
 > às vezes têm **links falsos** (golpes): o app repassa os links como vieram, sem abrir nem
-> verificar. Confira o site antes de comprar.
+> verificar. Confira o site antes de comprar. Respeite os
+> [Termos de Uso da API do Telegram](https://core.telegram.org/api/terms); use por sua conta e risco.
+
+## Por que não um alerta por palavra-chave?
+
+Um alerta comum avisa sempre que a palavra aparece. Em grupos de promoção isso gera mais ruído
+do que ajuda. Exemplos com um produto `"S25"` e limite de R$ 3.500:
+
+| Anúncio | Alerta por palavra-chave | promo-monitor |
+|---|---|---|
+| "Capinha para Galaxy S25 — R$ 29" | avisa | ignora (acessório) |
+| "Galaxy S25 FE por R$ 2.799" | avisa | ignora (outra variante) |
+| "Galaxy S25 em 12x de R$ 299" | avisa, e "R$ 299" parece ótimo | entende 12 × R$ 299 = R$ 3.588 parcelado |
+| "Galaxy S25 por R$ 3.299 no PIX" | avisa | **avisa**, com o menor preço dos últimos 90 dias |
+| A mesma oferta em 10 grupos | 10 avisos | 1 aviso |
 
 ## Como funciona
 
@@ -229,7 +246,8 @@ outra máquina. Se já tiver o histórico importado em outro lugar, pode copiar 
 
 - Nenhuma porta precisa ser aberta: a imagem Ubuntu da Oracle já libera só o SSH (com chave).
   **Não ative o `ufw`** (conflita com as regras da Oracle e pode trancar você fora).
-- Repositório privado? Use uma *deploy key* só de leitura (GitHub → Settings → Deploy keys).
+- Se o seu repositório (um fork, por exemplo) for privado, use uma *deploy key* só de leitura
+  (GitHub → Settings → Deploy keys) para o `git pull` no servidor.
 - Para atualizar: `git pull && docker compose up -d --build`.
 
 ## Backup
