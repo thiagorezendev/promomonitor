@@ -12,7 +12,8 @@ seu, quando aparece um produto da sua lista dentro do preço que você quer paga
   produto, quando e em qual grupo".
 - **Entende variantes:** "S25" não é "S25 Ultra", "S25 FE" nem capinha de S25. Regras primeiro;
   IA gratuita (opcional) só para os casos duvidosos.
-- **Custo zero:** roda num servidor gratuito (Oracle Cloud Free Tier, 1 GB de RAM) com Docker.
+- **Custo zero:** roda no seu próprio computador ou num servidor gratuito (Oracle Cloud Free Tier,
+  1 GB de RAM), com Docker.
 
 **Somente leitura.** O app usa a sua conta só para *ler* os grupos listados na config. Ele nunca
 envia, encaminha, reage, marca como lido, entra ou sai de grupos — uma trava no código
@@ -62,6 +63,27 @@ grupos do Telegram ──(sua conta, só leitura)──▶ monitor ──▶ reg
   → crie um app (nome e descrição quaisquer). Trate o `api_hash` como senha.
 - Um bot do Telegram para os alertas (criado no [@BotFather](https://t.me/BotFather), grátis).
 - Opcional: uma chave do [OpenRouter](https://openrouter.ai) para a IA gratuita.
+
+### Onde rodar: seu computador ou um servidor
+
+**Não é preciso servidor na nuvem.** Qualquer computador com Docker serve: Linux, Windows (com
+[Docker Desktop](https://docs.docker.com/desktop/); rode os comandos da Instalação num terminal do
+WSL/Ubuntu) ou Mac. A única condição é que ele fique **ligado e conectado à internet** enquanto você
+quer receber alertas.
+
+- Desative a suspensão/hibernação automática do computador; com ele dormindo, o monitor para.
+- Se o computador desligar ou perder a conexão, nada se perde: ao voltar, o monitor busca as
+  mensagens que chegaram nesse tempo, guarda no histórico e alerta as ofertas de até 3 horas atrás.
+- O container volta sozinho depois de reiniciar o computador, desde que o Docker também inicie
+  junto (no Docker Desktop: *Settings → General → Start Docker Desktop when you sign in*).
+- Consumo baixo: o container é limitado a 384 MB de RAM e fica quase sempre parado esperando
+  mensagens.
+
+Testado em Linux x86 (computador e servidor). Em Mac com chip Apple (ARM) deve funcionar, mas não
+foi testado.
+
+Quer deixar ligado 24 h sem depender do seu computador? Veja
+[Rodando num servidor grátis](#rodando-num-servidor-grátis-oracle-cloud).
 
 ## Instalação
 
